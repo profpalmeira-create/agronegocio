@@ -1,15 +1,18 @@
 """Credito rural por municipio e produto (Banco Central, Sicor/MDCR). So leitura; guarda totais por ano-safra (julho a junho)."""
-import collections,json,os,sys,time,unicodedata,urllib.parse,urllib.request
+import collections,json,os,sys,time,unicodedata,urllib.error,urllib.parse,urllib.request
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,os.path.join(R,"coleta"))
 from regiao import COD,TODOS
-B="https://olinda.bcb.gov.br/olinda/servico/SICOR/versao/v2/odata/"; N=400000
+B="https://olinda.bcb.gov.br/olinda/servico/SICOR/versao/v2/odata/"; N=100000
 lim=lambda s:"".join(c for c in unicodedata.normalize("NFD",s.upper()) if c.isalpha())
 NOME={lim(n):n for n in TODOS}; NOME["SANTANADOLIVRAMENTO"]="Sant'Ana do Livramento"
 def pag(rec,filtro,_=None):
     """Um ano do Estado por consulta. Se bater no teto, a leitura estaria cortada: para."""
     q="&".join("$"+a+"="+urllib.parse.quote(str(v)) for a,v in dict(filter=filtro,top=N,format="json").items())
     for t in range(6):
-        try: v=json.load(urllib.request.urlopen(B+rec+"?"+q,timeout=300))["value"]; assert 0<len(v)<N,len(v); return v
+        try: v=json.load(urllib.request.urlopen(B+rec+"?"+q,timeout=300))["value"]; assert 0<len(v)<N,len(v); time.sleep(5); return v
+        except urllib.error.HTTPError as e:
+            if e.code==403: raise SystemExit("acesso negado pelo servico: parar")
+            print("  repete",rec,filtro,e.code,flush=True); time.sleep(20*(t+1))
         except OSError as e: print("  repete",rec,filtro,repr(e)[:120],flush=True); time.sleep(10*(t+1))
     raise SystemExit("sem resposta")
 safra=lambda x:int(x["AnoEmissao"])-(int(x["MesEmissao"])<7)
