@@ -1,0 +1,22 @@
+# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo.
+# Publica apenas o que ja esta na main, ou seja, o que o Eduardo aprovou.
+name: Publicar o painel
+on:
+  push: {branches: [main], paths: ["site/**", ".github/workflows/publica.yml"]}
+  workflow_dispatch:
+permissions: {contents: read, pages: write, id-token: write}
+concurrency: {group: site, cancel-in-progress: false}
+jobs:
+  site:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: {name: github-pages, url: "${{ steps.p.outputs.page_url }}"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - {name: Conferir os dados antes de publicar, run: python tests/test_dados.py}
+      - uses: actions/upload-pages-artifact@v5
+        with: {path: site}
+      - {id: p, uses: actions/deploy-pages@v5}

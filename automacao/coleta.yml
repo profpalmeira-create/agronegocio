@@ -1,0 +1,42 @@
+# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo.
+# Coleta e propoe; nunca grava na main. Exige: Settings, Actions, General, permitir que o Actions crie pull requests.
+name: Coletar dados e pedir aprovacao
+on:
+  schedule: [{cron: "17 10 * * 2,5"}]   # tercas e sextas, 7h17 em Brasilia, depois do painel de desenvolvimento
+  workflow_dispatch:
+permissions: {contents: write, pull-requests: write}
+concurrency: {group: coleta, cancel-in-progress: false}
+jobs:
+  coleta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: main}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      # cada fonte falha sozinha: se uma cair, o painel mantem o ultimo dado dela
+      - {name: IBGE, id: ibge, continue-on-error: true, run: python coleta/agro_ibge.py}
+      - {name: Economia, id: economia, continue-on-error: true, run: python coleta/agro_economia.py}
+      - {name: Oliva, id: oliva, continue-on-error: true, run: python coleta/agro_oliva.py}
+      - {name: Seguro rural, id: seguro, continue-on-error: true, timeout-minutes: 30, run: python coleta/agro_seguro.py}
+      - {name: Credito rural, id: credito, continue-on-error: true, timeout-minutes: 30, run: python coleta/agro_credito.py}
+      - {name: Datas das fontes, id: fontes, continue-on-error: true, run: python coleta/agro_fontes.py}
+      - {name: Separar a PAM do resto e conferir, id: s, run: python automacao/separa.py}
+      - name: Identidade do commit
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "BASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Pedido da PAM
+        if: ${{ !cancelled() && steps.s.outputs.pam == 'true' }}
+        env: {GH_TOKEN: "${{ github.token }}", RASCUNHO: "${{ steps.s.outputs.pam_situacao == 'erro' && '1' || '' }}"}
+        run: bash automacao/abre_pedido.sh pam "dados/pam-${{ steps.s.outputs.pam_id }}" "PAM do IBGE, conjunto ${{ steps.s.outputs.pam_id }} (${{ steps.s.outputs.pam_situacao }})"
+      - name: Pedido das demais fontes
+        if: ${{ !cancelled() && steps.s.outputs.rotina == 'true' }}
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: bash automacao/abre_pedido.sh rotina dados/rotina "Dados novos das demais fontes"
+      - name: Avisar se alguma fonte falhou
+        if: ${{ steps.ibge.outcome == 'failure' || steps.economia.outcome == 'failure' || steps.oliva.outcome == 'failure' || steps.fontes.outcome == 'failure' || steps.seguro.outcome == 'failure' || steps.credito.outcome == 'failure' }}
+        run: exit 1
