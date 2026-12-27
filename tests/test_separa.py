@@ -8,7 +8,7 @@ p=os.environ["GH_ESTADO"]; L=json.load(open(p)) if os.path.exists(p) else []; a=
 if a[0]=="api":
     q=int(re.search("[?&]page=([0-9]+)",a[-1])[1]); print(json.dumps(L[100*(q-1):100*q])); sys.exit()
 if a[1]=="create":
-    if os.environ.get("GH_FALHA"): sys.exit("falhou")
+    if os.environ.get("GH_FALHA"): sys.exit("falhou" if os.environ["GH_FALHA"]=="1" else 0)     # 2 = diz que abriu, mas nao abriu
     L.append(dict(number=len(L)+1,user=dict(login="github-actions[bot]",id=41898282),head=dict(ref=v("--head"),repo=dict(full_name="d/r")),base=dict(ref="main"),state="open",merged_at=None,title=v("--title"),draft="--draft" in a,body=open(v("--body-file")).read()))
 else:
     x=next(q for q in L if str(q["number"])==a[2])
@@ -123,7 +123,8 @@ for m in l['linhas']:
     def test_branch_orfa_com_outro_conteudo_e_recusada(self):
         self.rotina(); _,o,_=self.coleta(); self.r(f"git push -q origin HEAD:refs/heads/dados/rotina-{o['rotina'][:16]}"); x=self.propoe(False); self.assertEqual(x.returncode,1); self.assertIn("outro conteudo",x.stdout); self.assertEqual(self.prs(),[])
     def test_falha_ao_abrir_mantem_o_pedido_anterior(self):
-        self.rotina(1); self.coleta(); self.propoe(); self.rotina(2); self.coleta(); self.env["GH_FALHA"]="1"; self.assertEqual(self.propoe(False).returncode,1); self.assertEqual(len(self.prs("open")),1); del self.env["GH_FALHA"]
+        self.rotina(1); self.coleta(); self.propoe(); self.rotina(2); self.coleta(); 
+        for x in "12": self.env["GH_FALHA"]=x; self.assertEqual(self.propoe(False).returncode,1); self.assertEqual([(p["number"],p["state"],p["title"][:5]) for p in self.prs()],[(1,"open","Dados")])
     def test_pedido_de_terceiro_nunca_e_tocado(self):
         b=dict(state="open",merged_at=None,title="x",base=dict(ref="main")); robo=dict(login="github-actions[bot]",id=41898282); h=lambda r,n="d/r":dict(ref=r,repo=dict(full_name=n)); ok="dados/rotina-"+"a"*16
         L=[dict(b,number=1,user=dict(login="outro",id=7),head=h(ok)),dict(b,number=2,user=robo,head=h("dados/rotina-estrangeiro")),dict(b,number=3,user=robo,head=h(ok,"x/fork")),dict(b,number=4,user=dict(login="github-actions[bot]",id=1),head=h(ok)),dict(b,number=5,user=robo,head=h(ok),base=dict(ref="outra"))]
