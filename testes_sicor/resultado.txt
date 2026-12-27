@@ -1,7 +1,15 @@
-  repete CusteioMunicipioProduto cdEstado eq '24' and AnoEmissao eq '2013' <HTTPError 403: 'Forbidden'>
-  repete CusteioMunicipioProduto cdEstado eq '24' and AnoEmissao eq '2013' <HTTPError 403: 'Forbidden'>
-  repete CusteioMunicipioProduto cdEstado eq '24' and AnoEmissao eq '2013' <HTTPError 403: 'Forbidden'>
-  repete CusteioMunicipioProduto cdEstado eq '24' and AnoEmissao eq '2013' <HTTPError 403: 'Forbidden'>
-  repete CusteioMunicipioProduto cdEstado eq '24' and AnoEmissao eq '2013' <HTTPError 403: 'Forbidden'>
-  repete CusteioMunicipioProduto cdEstado eq '24' and AnoEmissao eq '2013' <HTTPError 403: 'Forbidden'>
-sem resposta
+2013 custeio 50576 investimento 60252 34s
+2014 custeio 56000 investimento 56669 26s
+2015 custeio 53283 investimento 39283 30s
+2016 custeio 44631 investimento 25670 22s
+2017 custeio 53691 investimento 34663 27s
+2018 custeio 52237 investimento 37587 28s
+2019 custeio 58190 investimento 35703 23s
+2020 custeio 56247 investimento 37062 25s
+2021 custeio 58504 investimento 41779 28s
+2022 custeio 66205 investimento 32030 28s
+2023 custeio 73947 investimento 39030 24s
+2024 custeio 75495 investimento 50866 26s
+2025 custeio 68411 investimento 36122 19s
+2026 custeio 58542 investimento 37040 28s
+ultimo mes 202611 municipios 42 fora {} municipios invest 42
