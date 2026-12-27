@@ -1,0 +1,18 @@
+# Agronegócio do Pampa e da Fronteira
+
+Painel de lavouras, rebanhos, cadeias produtivas e exportações em 42 municípios gaúchos, desde 2005.
+
+| Fonte | Script | Ritmo da fonte |
+|---|---|---|
+| IBGE: PAM, PPM, PEVS e IPCA | `coleta/agro_ibge.py` | anual e mensal |
+| IBGE (PIB dos Municípios) e MDIC (Comex Stat), pelo repositório `desenvolvimento` | `coleta/agro_economia.py` | anual e mensal |
+| Ministério da Agricultura: seguro rural (SISSER/PSR) | `coleta/agro_seguro.py` | mensal |
+| Secretaria da Agricultura do RS e Ibraoliva, pelo repositório `turismo-bage` | `coleta/agro_oliva.py` | sem data fixa |
+
+**Situação:** em revisão. O painel ainda não foi publicado e a coleta automática está desligada. O arquivo `automacao/atualiza.yml` passa para `.github/workflows/` depois da aprovação do autor.
+
+Depois de ligada, a coleta roda às terças e sextas. `tests/test_dados.py` confere os dados e impede a publicação se vierem incompletos.
+
+Elaborado por Eduardo Mauch Palmeira, Economista, Corecon-RS nº 6518. © 2026, todos os direitos reservados; condições em [LICENSE](LICENSE).
+
+Regras para assistentes de IA: [AGENTS.md](AGENTS.md). Registro de conferências: [REVISOES.md](REVISOES.md).
