@@ -277,8 +277,123 @@ class TestComparaPAM(unittest.TestCase):
                         self.assertNotIn("arquivos idênticos",texto)
 
 
+class TestAnoNovo(unittest.TestCase):
+    def setUp(self):
+        self.a={"anos":["2025"],"ipca":[1],"total":{},"linhas":{}}
+        for m in [*cp.TODOS,"RS"]:
+            fator=100 if m=="RS" else 1
+            self.a["linhas"][m]={c:{"ha":[500*fator],"col":[500*fator],"q":[1000*fator],"v":[2000*fator]} for c in ("Arroz","Soja")}
+            self.a["total"][m]=[4000*fator]
+        self.a["linhas"]["Bagé"]["Azeitona"]={"ha":[10],"col":[0],"q":[0],"v":[0]}
+        self.b=copy.deepcopy(self.a)
+        self.b["anos"].append("2026")
+        self.b["ipca"]=[1.04,1]
+        for m,t in self.b["total"].items():
+            t.append(t[-1])
+            for serie in self.b["linhas"][m].values():
+                for v in serie.values():
+                    v.append(v[-1])
+
+    def eventos(self):
+        return cp.relatorio_ano_novo(self.a,self.b)
+
+    def area(self):
+        return [m for m in self.eventos() if m.municipio=="Bagé" and m.cultura=="Soja" and m.campo=="ha" and m.nivel=="ALERTA"]
+
+    def test_area_dobra_com_limites(self):
+        for valor,esperado in ((1000,False),(1001,True),(250,False),(249,True)):
+            with self.subTest(valor=valor):
+                self.b["linhas"]["Bagé"]["Soja"]["ha"][1]=valor
+                eventos=self.area()
+                self.assertEqual(bool(eventos),esperado)
+                if esperado:
+                    self.assertEqual(eventos,[cp.Mudanca("ALERTA","Bagé","Soja","ha","2025–2026",500,valor,
+                        "área plantada mais que dobrou ou caiu a menos da metade (ano anterior >= 500 ha)")])
+
+    def test_area_anterior_menor_500(self):
+        self.a["linhas"]["Bagé"]["Soja"]["ha"][0]=499
+        self.b["linhas"]["Bagé"]["Soja"]["ha"][1]=2000
+        self.assertEqual(self.area(),[])
+
+    def test_area_compara_versao_publicada(self):
+        self.b["linhas"]["Bagé"]["Soja"]["ha"]=[2000,2000]
+        self.assertEqual(self.area(),[cp.Mudanca("ALERTA","Bagé","Soja","ha","2025–2026",500,2000,
+                         "área plantada mais que dobrou ou caiu a menos da metade (ano anterior >= 500 ha)")])
+
+    def test_repeticao_tres_campos(self):
+        evento=cp.Mudanca("ALERTA","Bagé","Soja","ha/col/q","2025–2026","500/500/1000","500/500/1000",
+                         "área plantada, colhida e quantidade iguais ao ano anterior")
+        self.assertIn(evento,self.eventos())
+        for campo in ("ha","col","q"):
+            with self.subTest(campo=campo):
+                self.b["linhas"]["Bagé"]["Soja"][campo][1]+=1
+                self.assertNotIn(evento,self.eventos())
+                self.b["linhas"]["Bagé"]["Soja"][campo][1]-=1
+
+    def test_metricas_tres_recortes_sem_limite(self):
+        self.b["linhas"]["Bagé"]["Soja"]["q"][1]=500
+        eventos=self.eventos()
+        metricas=[m for m in eventos if m.motivo=="variação anual (sem limite de bloqueio)"]
+        self.assertEqual(len(metricas),12)
+        self.assertTrue(all(m.nivel=="ALERTA" for m in metricas))
+        for nome,grupo in cp.RECORTES:
+            for c in ("Arroz","Soja"):
+                n=len(grupo) if nome!="RS" else 100
+                q=1000*n-(500 if c=="Soja" and nome!="RS" else 0)
+                self.assertIn(cp.Mudanca("ALERTA",nome,c,"produtividade (kg/ha plantado)","2025–2026",2000,1000*q/(500*n),"variação anual (sem limite de bloqueio)"),metricas)
+                self.assertIn(cp.Mudanca("ALERTA",nome,c,"preço implícito (R$/t nominal)","2025–2026",2000,1000*(2000*n)/q,"variação anual (sem limite de bloqueio)"),metricas)
+
+    def test_metrica_sem_denominador_ou_cobertura(self):
+        self.b["linhas"]["Bagé"]["Soja"]["q"][1]=None
+        for campo in ("produtividade (kg/ha plantado)","preço implícito (R$/t nominal)"):
+            self.assertIn(cp.Mudanca("ALERTA","24 municípios","Soja",campo,"2025–2026",2000,None,
+                                      "variação anual (sem limite de bloqueio)"),self.eventos())
+
+    def test_resumo_registros_e_cobertura_azeitona(self):
+        self.b["linhas"]["Bagé"]["Azeitona"]["q"][1]=None
+        e=cp.Mudanca("INFO","24 municípios","Azeitona","q","2025–2026",0,None,
+                     "resumo: soma dos registros; anterior: 1/24 números, 0 nulos, 23 ausentes; novo: 0/24 números, 1 nulos, 23 ausentes")
+        self.assertIn(e,self.eventos())
+        self.assertTrue(all(m.nivel=="INFO" for m in self.eventos() if m.cultura=="Azeitona"))
+
+    def test_azeitona_historica_bloqueia(self):
+        self.b["linhas"]["Bagé"]["Azeitona"]["q"][0]=None
+        self.assertIn(cp.Mudanca("ERRO","Bagé","Azeitona","q","2025",0,None,"valor virou nulo"),cp.comparar(self.a,self.b))
+
+    def test_azeitona_novo_ano_so_info(self):
+        self.b["linhas"]["Bagé"]["Azeitona"]["q"][1]=123456
+        mudancas=cp.comparar(self.a,self.b)+self.eventos()
+        self.assertTrue(all(m.nivel=="INFO" for m in mudancas if m.cultura=="Azeitona"))
+
+    def test_resumo_padrao_e_detalhe(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            a=Path(pasta)/"a.json"
+            b=Path(pasta)/"b.json"
+            a.write_text(json.dumps(self.a),encoding="utf-8")
+            b.write_text(json.dumps(self.b),encoding="utf-8")
+            for detalhe in (False,True):
+                with self.subTest(detalhe=detalhe),contextlib.redirect_stdout(io.StringIO()) as saida:
+                    self.assertEqual(cp.main(([ "--detalhe"] if detalhe else [])+[str(a),str(b)]),0)
+                    texto=saida.getvalue()
+                self.assertEqual("INFO\tBagé\tSoja\tha\t2026\tausente\t500" in texto,detalhe)
+                self.assertIn("INFO\t24 municípios\tSoja\tha\t2025–2026\t12000\t12000",texto)
+                self.assertIn("ALERTA\tBagé\tSoja\tha/col/q\t2025–2026",texto)
+
+    def test_culturas_lista_cli_saida_2(self):
+        self.b["linhas"]["Bagé"]=[]
+        with tempfile.TemporaryDirectory() as pasta:
+            a=Path(pasta)/"a.json"
+            b=Path(pasta)/"b.json"
+            a.write_text(json.dumps(self.a),encoding="utf-8")
+            b.write_text(json.dumps(self.b),encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()) as saida:
+                self.assertEqual(cp.main([str(a),str(b)]),2)
+            self.assertEqual(saida.getvalue().strip(),"ERRO: PAM: culturas devem ser um objeto: Bagé")
+
+
 def testar_comparacao():
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(TestComparaPAM)
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestAnoNovo))
     resultado=unittest.TextTestRunner(verbosity=1).run(suite)
     if not resultado.wasSuccessful():
         raise SystemExit("Falha nos testes de comparação da PAM")
