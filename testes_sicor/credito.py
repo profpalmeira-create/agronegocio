@@ -2,20 +2,16 @@
 import collections,json,os,sys,time,unicodedata,urllib.parse,urllib.request
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,os.path.join(R,"coleta"))
 from regiao import COD,TODOS
-B="https://olinda.bcb.gov.br/olinda/servico/SICOR/versao/v2/odata/"; N=50000
+B="https://olinda.bcb.gov.br/olinda/servico/SICOR/versao/v2/odata/"; N=400000
 lim=lambda s:"".join(c for c in unicodedata.normalize("NFD",s.upper()) if c.isalpha())
 NOME={lim(n):n for n in TODOS}; NOME["SANTANADOLIVRAMENTO"]="Sant'Ana do Livramento"
-def pag(rec,filtro,campos):
-    k=0
-    while True:
-        q="&".join("$"+a+"="+urllib.parse.quote(str(v)) for a,v in dict(filter=filtro,select=campos,top=N,skip=k,format="json").items())
-        for t in range(5):
-            try: v=json.load(urllib.request.urlopen(B+rec+"?"+q,timeout=300))["value"]; break
-            except Exception as e: print("  repete",rec,k,repr(e)[:120],flush=True); time.sleep(10*(t+1))
-        else: raise SystemExit("sem resposta")
-        yield from v
-        if len(v)<N: return
-        k+=N
+def pag(rec,filtro,_=None):
+    """Um ano do Estado por consulta. Se bater no teto, a leitura estaria cortada: para."""
+    q="&".join("$"+a+"="+urllib.parse.quote(str(v)) for a,v in dict(filter=filtro,top=N,format="json").items())
+    for t in range(6):
+        try: v=json.load(urllib.request.urlopen(B+rec+"?"+q,timeout=300))["value"]; assert 0<len(v)<N,len(v); return v
+        except OSError as e: print("  repete",rec,filtro,repr(e)[:120],flush=True); time.sleep(10*(t+1))
+    raise SystemExit("sem resposta")
 safra=lambda x:int(x["AnoEmissao"])-(int(x["MesEmissao"])<7)
 C=collections.defaultdict(lambda:[0,0,0]); G=collections.defaultdict(lambda:[0,0]); I=collections.defaultdict(float); fora=collections.Counter(); ult="0"
 for ano in range(2013,2027):
