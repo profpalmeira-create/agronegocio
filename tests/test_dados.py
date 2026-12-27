@@ -1,13 +1,18 @@
 """Barra a publicacao se os dados vierem incompletos ou fora de escala."""
-import json,os
+import json,os,sys
+from integridade_pam import testar_validacao, validar_pam, tolerancia
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "coleta"))
+from regiao import PAMPA, TODOS
 D=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),"site","data"); le=lambda n:json.load(open(os.path.join(D,n+".json"),encoding="utf-8"))
 l,p,e=le("lavouras"),le("pecuaria"),le("economia"); n=len(l["anos"]); M=[m for m in l["linhas"] if m!="RS"]
+testar_validacao()
+validar_pam(l, TODOS, PAMPA)
 assert len(M)==42 and l["anos"]==p["anos"] and len(l["ipca"])==n and l["ipca"][-1]==1
 for m in [*M,"RS"]:
     assert all(len(s)==n for c in l["linhas"][m].values() for s in c.values()),m
     for i in range(n):
         t=l["total"][m][i]; s=sum(c["v"][i] or 0 for c in l["linhas"][m].values())
-        if t and m!="RS": assert abs(s-t)<=max(5,.002*t),(m,l["anos"][i],s,t)
+        assert abs(s-t)<=tolerancia(t),(m,l["anos"][i],s,t)
     assert p["linhas"][m]["bovinos"][-1]>0,m
 for c in("Arroz","Soja"): assert sum(l["linhas"][m].get(c,{}).get("ha",[0])[-1] or 0 for m in M)<l["linhas"]["RS"][c]["ha"][-1]
 assert all(0<=a<=t for m in M for a,t in zip(e["va"][m]["agro"],e["va"][m]["total"]))
