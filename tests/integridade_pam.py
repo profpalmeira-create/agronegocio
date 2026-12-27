@@ -21,9 +21,11 @@ FAIXAS = {"Soja": (300, 6000), "Arroz": (3000, 13000)}
 # 2005–2025. Não são normas do IBGE nem limites de preços de mercado.
 FAIXAS_PRECO = {"Soja": (1/3, 2), "Arroz": (.4, 2)}
 # A produção e o valor são publicados em unidades arredondadas; volumes
-# municipais menores que 100 t podem ter valor zero ou preço distorcido.
+# municipais menores que 100 t E áreas plantadas menores que 100 ha
+# podem ter valor zero ou preço distorcido.
 # Nesses casos, alertar sem bloquear. O RS permanece sujeito ao bloqueio.
 VOLUME_MINIMO_PRECO = 100
+AREA_MINIMA_PRECO = 100
 
 
 def _exigir(condicao, mensagem):
@@ -102,9 +104,9 @@ def validar_pam(dados, municipios, recorte):
                 _exigir(q == 0 or col > 0, f"PAM: produção positiva sem área colhida: {m}, {c}, {anos[i]}")
                 if q > 0 and v == 0:
                     mensagem = f"PAM: produção positiva sem valor: {m}, {c}, {anos[i]}"
-                    if m == "RS" or q >= VOLUME_MINIMO_PRECO:
+                    if m == "RS" or q >= VOLUME_MINIMO_PRECO or ha >= AREA_MINIMA_PRECO:
                         raise ValueError(mensagem)
-                    print(f"ALERTA {mensagem} (quantidade municipal abaixo de 100 t)")
+                    print(f"ALERTA {mensagem} (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)")
                 if m != "RS" and ha > 0:
                     _exigir(1000*q/ha <= FAIXAS[c][1],
                             f"PAM: produtividade municipal fora de escala: {m}, {c}, {anos[i]}")
@@ -158,9 +160,9 @@ def validar_pam(dados, municipios, recorte):
                 relativo = (valor(m,c,"v",i)/q)/(vrs/qrs)
                 if not minimo <= relativo <= maximo:
                     mensagem = f"PAM: preço implícito fora de escala: {m}, {c}, {ano}, {relativo:.6f} vezes RS"
-                    if q >= VOLUME_MINIMO_PRECO:
+                    if q >= VOLUME_MINIMO_PRECO or valor(m,c,"ha",i) >= AREA_MINIMA_PRECO:
                         raise ValueError(mensagem)
-                    print(f"ALERTA {mensagem} (quantidade municipal abaixo de 100 t)")
+                    print(f"ALERTA {mensagem} (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)")
                 elif relativo < .5:
                     print(f"ALERTA PAM: preço implícito abaixo de 0,5: {m}, {c}, {ano}, {relativo:.6f} vezes RS")
 
@@ -425,7 +427,7 @@ class TestIntegridadePAM(unittest.TestCase):
         saida=StringIO()
         with redirect_stdout(saida):
             self.validar()
-        self.assertIn("ALERTA PAM: produção positiva sem valor: M0, Soja, 2005 (quantidade municipal abaixo de 100 t)",saida.getvalue())
+        self.assertIn("ALERTA PAM: produção positiva sem valor: M0, Soja, 2005 (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)",saida.getvalue())
 
     def test_producao_sem_valor_rs_bloqueia_mesmo_abaixo_100(self):
         self.dados["linhas"]["RS"]["Soja"]["q"][0] = 99
@@ -434,6 +436,14 @@ class TestIntegridadePAM(unittest.TestCase):
 
     def test_outra_cultura_valor_arredondado_zero(self):
         self.dados["linhas"]["M0"]["Limão"] = {"ha":[1]*15,"col":[1]*15,"q":[1]*15,"v":[0]*15}
+        self.validar()
+
+    def test_azeitona_sem_regra_essencial_de_integridade(self):
+        # A cultura só é essencial na comparação histórica. Pode ter
+        # ausência, lacuna, safra pequena ou valor arredondado a zero.
+        self.dados["linhas"]["M0"]["Azeitona"]={"ha":[1]*15,"col":[1]*15,"q":[None]*15,"v":[None]*15}
+        self.dados["linhas"]["M0"]["Azeitona"]["q"][0]=1
+        self.dados["linhas"]["M0"]["Azeitona"]["v"][0]=0
         self.validar()
 
     def falha_exata(self, mensagem):
@@ -483,7 +493,64 @@ class TestIntegridadePAM(unittest.TestCase):
                     saida=StringIO()
                     with redirect_stdout(saida):
                         self.validar()
-                    self.assertIn(f"ALERTA PAM: preço implícito fora de escala: M0, {c}, 2005, {fator:.6f} vezes RS (quantidade municipal abaixo de 100 t)",saida.getvalue())
+                    self.assertIn(f"ALERTA PAM: preço implícito fora de escala: M0, {c}, 2005, {fator:.6f} vezes RS (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)",saida.getvalue())
+
+    def test_grande_area_baixo_volume_preco_bloqueia(self):
+        # A produção anormalmente baixa não pode usar a exceção de volume
+        # se a área plantada é grande. O preço relativo aqui está fora da faixa.
+        self.dados["linhas"]["M0"]["Soja"]["ha"][0] = 42000
+        self.dados["linhas"]["M0"]["Soja"]["col"][0] = 42000
+        self.dados["linhas"]["M0"]["Soja"]["q"][0] = 67.2
+        self.dados["linhas"]["M0"]["Soja"]["v"][0] = 1
+        # Preservar escala agregada e limites territoriais para isolar preço.
+        for m in self.recorte[1:]:
+            self.dados["linhas"][m]["Soja"]["ha"][0] = 1000
+            self.dados["linhas"][m]["Soja"]["col"][0] = 1000
+            self.dados["linhas"][m]["Soja"]["q"][0] = 3000
+            self.dados["linhas"][m]["Soja"]["v"][0] = 4000
+            self.dados["total"][m][0] = 4040
+        self.dados["linhas"]["RS"]["Soja"]["ha"][0] = 100000
+        self.dados["linhas"]["RS"]["Soja"]["col"][0] = 100000
+        self.dados["linhas"]["RS"]["Soja"]["q"][0] = 300000
+        self.dados["linhas"]["RS"]["Soja"]["v"][0] = 400000
+        self.dados["total"]["RS"][0] = 404000
+        self.falha_exata("PAM: preço implícito fora de escala: M0, Soja, 2005, 0.011161 vezes RS")
+
+    def test_grande_area_producao_sem_valor_bloqueia(self):
+        serie=self.dados["linhas"]["M0"]["Soja"]
+        serie["ha"][0]=42000
+        serie["col"][0]=42000
+        serie["q"][0]=67.2
+        serie["v"][0]=0
+        self.falha_exata("PAM: produção positiva sem valor: M0, Soja, 2005")
+
+    def test_area_99_baixo_volume_adverte(self):
+        for valor,mensagem in (
+            (10,"ALERTA PAM: preço implícito fora de escala: M0, Soja, 2005, 0.250000 vezes RS (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)"),
+            (0,"ALERTA PAM: produção positiva sem valor: M0, Soja, 2005 (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)")):
+            with self.subTest(valor=valor):
+                self.setUp()
+                serie=self.dados["linhas"]["M0"]["Soja"]
+                serie["ha"][0]=99
+                antigo=serie["v"][0]
+                serie["v"][0]=valor
+                self.dados["total"]["M0"][0]+=valor-antigo
+                saida=StringIO()
+                with redirect_stdout(saida):
+                    self.validar()
+                self.assertIn(mensagem,saida.getvalue().splitlines())
+
+    def test_area_limite_100_preco_bloqueia(self):
+        serie=self.dados["linhas"]["M0"]["Soja"]
+        serie["ha"][0]=100
+        serie["v"][0]=10
+        self.falha_exata("PAM: preço implícito fora de escala: M0, Soja, 2005, 0.250000 vezes RS")
+
+    def test_area_limite_100_sem_valor_bloqueia(self):
+        serie=self.dados["linhas"]["M0"]["Soja"]
+        serie["ha"][0]=100
+        serie["v"][0]=0
+        self.falha_exata("PAM: produção positiva sem valor: M0, Soja, 2005")
 
     def test_preco_abaixo_meio_alerta_sem_bloqueio(self):
         for c in CULTURAS:

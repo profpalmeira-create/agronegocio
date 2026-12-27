@@ -1,6 +1,6 @@
 """Compara a PAM candidata com a versão publicada anterior, sem gravar dados.
 
-Uso: python tests/compara_pam.py [--base REF | ANTERIOR.json NOVO.json]
+Uso: python tests/compara_pam.py [--detalhe] [--base REF | ANTERIOR.json NOVO.json]
 Sem argumentos, lê o JSON de HEAD e o JSON da pasta de trabalho.
 Após commit de dados, use --base origin/main ou o commit anterior.
 Uma divergência bloqueante exige decisão do titular, não prova erro do IBGE.
@@ -16,7 +16,12 @@ import sys
 
 ARQUIVO = "site/data/lavouras.json"
 RAIZ = Path(__file__).resolve().parents[1]
-ESSENCIAIS = {"Arroz", "Soja", "Total"}
+# Azeitona é essencial somente na comparação histórica, por decisão de Eduardo.
+ESSENCIAIS = {"Arroz", "Soja", "Azeitona", "Total"}
+from integridade_pam import SEM_SERIE_ARROZ
+sys.path.insert(0,str(RAIZ/"coleta"))
+from regiao import PAMPA, TODOS
+RECORTES = (("24 municípios",PAMPA),("42 municípios",TODOS),("RS",["RS"]))
 CAMPOS = {"ha", "col", "q", "v"}
 AUSENTE = object()
 # Fatores são arredondados a seis casas; com ambos >= 1, a comparação
@@ -81,6 +86,8 @@ def mapa(d):
     for m,t in d["total"].items():
         serie(m,"Total","v",t)
     for m,culturas in d["linhas"].items():
+        if not isinstance(culturas,dict):
+            raise ValueError(f"PAM: culturas devem ser um objeto: {m}")
         for c,campos in culturas.items():
             if c=="Total" or not isinstance(campos,dict) or set(campos)!=CAMPOS:
                 raise ValueError(f"PAM: estrutura de campos inválida: {m}, {c}")
@@ -99,6 +106,20 @@ def comparar(anterior,novo):
     anos_ant=set(ia)
     ultimo=max(anos_ant)
     mudancas=[]
+    # O coletor omite séries sem valor. A entrada/saída de uma cultura
+    # inteira com histórico explicitamente zerado não revisa um valor
+    # publicado. Não confundir com município/ano removido, ou nulo.
+    historico_zerado={}
+    if anos_ant <= set(ib):
+        for m in anterior["linhas"].keys() & novo["linhas"].keys():
+            ca,cb=anterior["linhas"][m],novo["linhas"][m]
+            for c in ca.keys() ^ cb.keys():
+                entrou=c in cb
+                fonte=b if entrou else a
+                if all(numero(v) and v==0 for y in anos_ant for k in CAMPOS
+                       for v in (fonte.get((m,c,k,y),AUSENTE),)):
+                    historico_zerado[m,c]=("cultura nova, histórico zerado" if entrou
+                                            else "cultura retirada, histórico zerado")
     for m,c,k,ano in sorted(a.keys()|b.keys()):
         antigo=a.get((m,c,k,ano),AUSENTE)
         atual=b.get((m,c,k,ano),AUSENTE)
@@ -107,6 +128,9 @@ def comparar(anterior,novo):
         if ano not in anos_ant and ano>ultimo:
             nivel="INFO"
             motivo="ano novo"
+        elif ano in anos_ant and (m,c) in historico_zerado:
+            nivel="INFO"
+            motivo=historico_zerado[m,c]
         else:
             nivel="ERRO" if c in ESSENCIAIS else "ALERTA"
             if ano not in ib:
@@ -144,6 +168,78 @@ def comparar(anterior,novo):
     return mudancas
 
 
+def _registro(itens,m,c,k,ano):
+    v=itens.get((m,c,k,ano),AUSENTE)
+    if (v is AUSENTE and c=="Arroz" and m in SEM_SERIE_ARROZ
+            and (m,"Total","v",ano) in itens):
+        return 0  # As duas omissões de arroz já declaradas na integridade.
+    return v
+
+
+def _soma_registros(itens,grupo,c,k,ano):
+    valores=[_registro(itens,m,c,k,ano) for m in grupo]
+    conhecidos=[v for v in valores if numero(v)]
+    cobertura=f"{len(conhecidos)}/{len(grupo)} números, {sum(v is None for v in valores)} nulos, {sum(v is AUSENTE for v in valores)} ausentes"
+    return (sum(conhecidos) if conhecidos else None),len(conhecidos)==len(grupo),cobertura
+
+
+def _indicador(itens,grupo,c,ano,campo):
+    # A produtividade e o preço relativo no tempo usam razão das somas,
+    # somente quando ambos os campos têm cobertura completa.
+    q,q_ok,_=_soma_registros(itens,grupo,c,"q",ano)
+    denominador,ok,_=_soma_registros(itens,grupo,c,"ha" if campo=="produtividade (kg/ha plantado)" else "q",ano)
+    if campo=="produtividade (kg/ha plantado)":
+        numerador,n_ok=q,q_ok
+    else:
+        numerador,n_ok,_=_soma_registros(itens,grupo,c,"v",ano)
+    return 1000*numerador/denominador if n_ok and ok and denominador>0 else None
+
+
+def relatorio_ano_novo(anterior,novo):
+    """Alertas e somas por recorte. Nunca cria uma divergência bloqueante."""
+    a,ia=mapa(anterior)
+    b,ib=mapa(novo)
+    relatorio=[]
+    ultimo=max(ia)
+    for ano in sorted(y for y in ib if y>ultimo):
+        passado=str(int(ano)-1)
+        # Se há revisão simultânea de um ano já publicado, comparar o novo
+        # ano com a versão publicada; a revisão é tratada separadamente.
+        origem=a if passado in ia else b
+        for m in sorted(TODOS):
+            for c in ("Arroz","Soja"):
+                h0=_registro(origem,m,c,"ha",passado)
+                h1=_registro(b,m,c,"ha",ano)
+                par=passado+"–"+ano
+                if numero(h0) and numero(h1) and h0>=500 and (h1>2*h0 or h1<h0/2):
+                    relatorio.append(Mudanca("ALERTA",m,c,"ha",par,h0,h1,
+                                            "área plantada mais que dobrou ou caiu a menos da metade (ano anterior >= 500 ha)"))
+                antes=[origem.get((m,c,k,passado),AUSENTE) for k in ("ha","col","q")]
+                depois=[b.get((m,c,k,ano),AUSENTE) for k in ("ha","col","q")]
+                if all(numero(v) for v in antes+depois) and antes==depois:
+                    relatorio.append(Mudanca("ALERTA",m,c,"ha/col/q",par,
+                                            "/".join(map(str,antes)),"/".join(map(str,depois)),
+                                            "área plantada, colhida e quantidade iguais ao ano anterior"))
+        for nome,grupo in RECORTES:
+            # Inclui as culturas registradas em qualquer um dos dois anos,
+            # inclusive azeitona; unidades físicas não são somadas entre culturas.
+            culturas={c for itens,ano_item in ((origem,passado),(b,ano))
+                      for (m,c,k,y) in itens if y==ano_item and m in grupo}
+            for c in sorted(culturas):
+                for k in ("v",) if c=="Total" else ("ha","col","q","v"):
+                    antigo,_,ca=_soma_registros(origem,grupo,c,k,passado)
+                    atual,_,cb=_soma_registros(b,grupo,c,k,ano)
+                    relatorio.append(Mudanca("INFO",nome,c,k,passado+"–"+ano,antigo,atual,
+                                            f"resumo: soma dos registros; anterior: {ca}; novo: {cb}"))
+            for c in ("Arroz","Soja"):
+                for campo in ("produtividade (kg/ha plantado)","preço implícito (R$/t nominal)"):
+                    antigo=_indicador(origem,grupo,c,passado,campo)
+                    atual=_indicador(b,grupo,c,ano,campo)
+                    relatorio.append(Mudanca("ALERTA",nome,c,campo,passado+"–"+ano,antigo,atual,
+                                            "variação anual (sem limite de bloqueio)"))
+    return relatorio
+
+
 def carregar_base(ref):
     # Bytes originais, sem normalizar finais de linha antes do SHA-256.
     # --end-of-options impede que a referência seja interpretada como opção.
@@ -161,6 +257,7 @@ def sha256(conteudo):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base",metavar="REF",help="referência Git anterior (padrão HEAD)")
+    parser.add_argument("--detalhe",action="store_true",help="inclui todas as células do ano novo, além do resumo")
     parser.add_argument("arquivos",nargs="*",metavar="JSON")
     args=parser.parse_args(argv)
     if len(args.arquivos) not in (0,2):
@@ -192,7 +289,12 @@ def main(argv=None):
         print("SHA-256 anterior: "+sha256(anterior_bytes))
         print("SHA-256 novo: "+sha256(novo_bytes))
     try:
-        mudancas=comparar(json.loads(anterior_bytes),json.loads(novo_bytes))
+        anterior,novo=json.loads(anterior_bytes),json.loads(novo_bytes)
+        mudancas=comparar(anterior,novo)
+        relatorio=relatorio_ano_novo(anterior,novo)
+        if not args.detalhe:
+            mudancas=[m for m in mudancas if m.motivo!="ano novo"]
+        mudancas+=relatorio
     except (OSError,ValueError,KeyError,TypeError) as e:
         print(f"ERRO: {e}",file=sys.stderr)
         return 2
