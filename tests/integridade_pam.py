@@ -181,6 +181,10 @@ class TestIntegridadePAM(unittest.TestCase):
         self.dados["linhas"]["M0"]["Soja"]["q"][0] = float("nan")
         self.falha("valor inválido")
 
+    def test_numero_negativo(self):
+        self.dados["linhas"]["M0"]["Soja"]["q"][0] = -1
+        self.falha("valor inválido")
+
     def test_denominador_zerado(self):
         for m in self.recorte:
             self.zerar(m, "Soja")
@@ -197,7 +201,7 @@ class TestIntegridadePAM(unittest.TestCase):
     def test_producao_sem_area(self):
         self.dados["linhas"]["M0"]["Soja"]["ha"][0] = 0
         self.dados["linhas"]["M0"]["Soja"]["col"][0] = 0
-        self.falha("produção positiva")
+        self.falha("produção positiva sem área plantada")
 
     # As sete regras do parecer sem teste próprio.
     def test_serie_curta(self):
