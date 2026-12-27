@@ -1,6 +1,7 @@
 """Testes sintéticos do comparador; independentes da fonte e da rede."""
 import contextlib
 import copy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -160,6 +161,38 @@ class TestComparaPAM(unittest.TestCase):
         self.b["ipca"][0]=1.07
         self.erro_unico("RS","IPCA","razão anual","2024–2025",1.05,1.07,"razão IPCA histórica alterada")
 
+    # Cinco regressões que sobreviviam aos testes anteriores.
+    def test_ipca_desvio_pequeno_acima_da_tolerancia(self):
+        self.b["ipca"][0]=1.05002
+        self.erro_unico("RS","IPCA","razão anual","2024–2025",1.05,1.05002,"razão IPCA histórica alterada")
+
+    def test_insercao_ano_antigo_nao_e_ano_novo(self):
+        self.b["anos"].insert(0,"2023")
+        self.b["ipca"].insert(0,1.1)
+        for m,t in self.b["total"].items():
+            t.insert(0,t[0])
+            for serie in self.b["linhas"][m].values():
+                for v in serie.values():
+                    v.insert(0,v[0])
+        mudancas=self.comparar()
+        self.assertEqual(len(self.erros()),25*9)
+        self.assertTrue(all(m.ano=="2023" and m.nivel!="INFO" for m in mudancas))
+
+    def test_municipios_diferentes_entre_linhas_e_total(self):
+        self.b["total"].pop("M0")
+        with self.assertRaisesRegex(ValueError,"^PAM: municípios divergentes entre linhas e total$"):
+            self.comparar()
+
+    def test_valor_nao_numerico(self):
+        self.b["linhas"]["M0"]["Soja"]["q"][0]="30"
+        with self.assertRaisesRegex(ValueError,"^PAM: valor não numérico: M0, Soja, q, 2024$"):
+            self.comparar()
+
+    def test_campos_inesperados(self):
+        self.b["linhas"]["M0"]["Soja"]["extra"]=[0,0]
+        with self.assertRaisesRegex(ValueError,"^PAM: estrutura de campos inválida: M0, Soja$"):
+            self.comparar()
+
     def test_anos_duplicados(self):
         self.b["anos"][1]="2024"
         with self.assertRaisesRegex(ValueError,"^PAM: lista de anos inválida ou duplicada$"):
@@ -177,14 +210,14 @@ class TestComparaPAM(unittest.TestCase):
 
     def test_sem_versao_anterior_head(self):
         with patch.object(cp.subprocess,"run",return_value=subprocess.CompletedProcess([],128,"","fatal")):
-            with contextlib.redirect_stderr(io.StringIO()) as saida:
+            with contextlib.redirect_stderr(io.StringIO()) as saida, contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cp.main([]),2)
             self.assertEqual(saida.getvalue().strip(),"ERRO: PAM: versão anterior indisponível em HEAD; revisão obrigatória")
 
     def test_cli_arquivo_ausente(self):
         with tempfile.TemporaryDirectory() as pasta:
             ausente=str(Path(pasta)/"ausente.json")
-            with contextlib.redirect_stderr(io.StringIO()) as saida:
+            with contextlib.redirect_stderr(io.StringIO()) as saida, contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cp.main([ausente,ausente]),2)
             self.assertEqual(saida.getvalue().strip(),"ERRO: PAM: versão anterior indisponível; revisão obrigatória")
 
@@ -197,12 +230,51 @@ class TestComparaPAM(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as saida:
                 self.assertEqual(cp.main([str(a),str(b)]),0)
             self.assertIn("PAM: 0 divergências bloqueantes, 0 alertas, 0 informações.",saida.getvalue())
+            self.assertIn("arquivos idênticos: nenhuma revisão a avaliar",saida.getvalue())
+            self.assertIn("Referência anterior: "+str(a),saida.getvalue())
+            self.assertIn("SHA-256 anterior: "+hashlib.sha256(a.read_bytes()).hexdigest(),saida.getvalue())
+            self.assertIn("SHA-256 novo: "+hashlib.sha256(b.read_bytes()).hexdigest(),saida.getvalue())
             self.b["linhas"]["M0"]["Soja"]["q"][0]=31
             b.write_text(json.dumps(self.b),encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()) as saida:
                 self.assertEqual(cp.main([str(a),str(b)]),1)
             self.assertIn("ERRO\tM0\tSoja\tq\t2024\t30\t31",saida.getvalue())
             self.assertIn("Revisão obrigatória: Eduardo precisa decidir; divergência não comprova erro na fonte.",saida.getvalue())
+
+    def test_base_anterior_apos_commitar_revisao(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            raiz=Path(pasta)
+            caminho=raiz/cp.ARQUIVO
+            caminho.parent.mkdir(parents=True)
+            def git(*args):
+                return subprocess.run(["git",*args],cwd=raiz,check=True,capture_output=True,text=True).stdout.strip()
+            git("init","-q")
+            git("config","user.name","Teste local")
+            git("config","user.email","teste@example.invalid")
+            antigo=json.dumps(self.a).encode("utf-8")
+            caminho.write_bytes(antigo)
+            git("add",cp.ARQUIVO)
+            git("commit","-qm","anterior")
+            ref=git("rev-parse","HEAD")
+            git("update-ref","refs/remotes/origin/main",ref)
+            self.b["linhas"]["M0"]["Soja"]["q"][0]=31
+            novo=json.dumps(self.b).encode("utf-8")
+            caminho.write_bytes(novo)
+            git("add",cp.ARQUIVO)
+            git("commit","-qm","revisão")
+            with patch.object(cp,"RAIZ",raiz):
+                with contextlib.redirect_stdout(io.StringIO()) as saida:
+                    self.assertEqual(cp.main([]),0)
+                self.assertIn("arquivos idênticos: nenhuma revisão a avaliar",saida.getvalue())
+                for base in (ref,"origin/main"):
+                    with self.subTest(base=base), contextlib.redirect_stdout(io.StringIO()) as saida:
+                        self.assertEqual(cp.main(["--base",base]),1)
+                        texto=saida.getvalue()
+                        self.assertIn("Referência anterior: "+base,texto)
+                        self.assertIn("SHA-256 anterior: "+hashlib.sha256(antigo).hexdigest(),texto)
+                        self.assertIn("SHA-256 novo: "+hashlib.sha256(novo).hexdigest(),texto)
+                        self.assertIn("ERRO\tM0\tSoja\tq\t2024\t30\t31",texto)
+                        self.assertNotIn("arquivos idênticos",texto)
 
 
 def testar_comparacao():
