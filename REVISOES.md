@@ -96,11 +96,11 @@
 
 - Painel: nota e parágrafo no método sobre a mudança na lista de produtos do IBGE em 2025. Nos 24 municípios, a parte de arroz e soja é 89,9%, e seria 90,5% sem canola, morango e pimentão; no RS, 59,3% e 60,2%. O ChatGPT refez a conta direto na API do Sidra: 150 células de 2025, todas iguais ao JSON.
 - Auditoria do ChatGPT no commit 8dd2045, cinco impeditivos (I1 a I5). Resposta do Claude:
-  1. **I1, aprovação sem garantia técnica:** procede. Depende de configuração do GitHub, descrita em `automacao/LIGAR.md`. A automação não deve ser ligada antes.
+  1. **I1, aprovação sem garantia técnica:** procede. No código, `automacao/confere_aprovacao.py` só deixa publicar commit aprovado pelo Eduardo naquele SHA, com a verificação `integridade` verde e SHA-256 iguais aos do manifesto. A garantia completa depende de configuração do GitHub, em `automacao/LIGAR.md`. A automação não deve ser ligada antes.
   2. **I2, pedido que muda depois de revisado:** corrigido. Cada pedido é um conjunto fechado, com manifesto (base e SHA-256) no nome da branch. Não há envio forçado; dado novo abre outro pedido e fecha o anterior.
   3. **I3, falha de fonte mal isolada:** corrigido. `automacao/coleta.py` volta dados e fichas ao que está aprovado quando a fonte falha, demora ou grava JSON inválido.
   4. **I4, nota deduzida da falta de dado:** corrigido. A mudança passa a ser registrada à mão, por ano, em `site/agro.js`.
   5. **I5, verificação e revisão histórica:** corrigido no desenho. Erro de integridade é verificação obrigatória; revisão do IBGE é sinal separado, que o Eduardo decide. O token de escrita ficou fora da coleta.
 - Ficha do IPCA: passa a informar o período usado nas correções (médias anuais até 2025), e não o último mês divulgado. É a única mudança em `site/data`.
-- Ensaio: `python tests/test_separa.py`, 17 testes com coletores e GitHub simulados. Não houve execução no GitHub.
+- Ensaio: `python tests/test_separa.py`, 17 testes com coletores e GitHub simulados; `python tests/test_aprovacao.py`, 14 testes da barreira de publicação. Não houve execução no GitHub.
 - Pendentes: `automacao/LIGAR.md` inteiro e a extração independente das demais células do IBGE.

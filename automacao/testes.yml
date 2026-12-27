@@ -13,6 +13,7 @@ jobs:
         with: {python-version: "3.12"}
       - {name: Regras de integridade, run: python tests/test_dados.py}
       - {name: Ensaio da automacao, run: python tests/test_separa.py}
+      - {name: Ensaio da barreira de publicacao, run: python tests/test_aprovacao.py}
       - name: Comparacao da PAM concluida
         run: |
           c=0; python tests/compara_pam.py --base origin/main > r.txt || c=$?; tail -2 r.txt

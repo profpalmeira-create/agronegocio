@@ -1,22 +1,35 @@
 # INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo. Antes, cumprir automacao/LIGAR.md.
-# Publica apenas o que ja esta na main, e o ambiente github-pages deve exigir a aprovacao do Eduardo antes de publicar.
+# Tres barreiras: aprovacao do titular ligada ao SHA, regras de integridade e a liberacao dele no ambiente github-pages.
 name: Publicar o painel
 on:
   push: {branches: [main], paths: ["site/**", ".github/workflows/publica.yml"]}
   workflow_dispatch:
-permissions: {contents: read, pages: write, id-token: write}
+permissions: {}
 concurrency: {group: site, cancel-in-progress: false}
 jobs:
-  site:
+  confere:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: {name: github-pages, url: "${{ steps.p.outputs.page_url }}"}
+    permissions: {contents: read, pull-requests: read, checks: read}
     steps:
       - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
       - uses: actions/setup-python@v7
         with: {python-version: "3.12"}
-      - {name: Conferir os dados antes de publicar, run: python tests/test_dados.py}
+      - name: Trazer os commits aprovados
+        run: git fetch -q origin '+refs/pull/*/head:refs/pedidos/*'
+      - name: Aprovacao do titular em cada commit
+        env: {GH_TOKEN: "${{ github.token }}", MARCO: "${{ vars.MARCO }}"}
+        run: python automacao/confere_aprovacao.py
+      - {name: Regras de integridade, run: python tests/test_dados.py}
       - uses: actions/upload-pages-artifact@v5
         with: {path: site}
+  publica:
+    needs: confere
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {pages: write, id-token: write}
+    environment: {name: github-pages, url: "${{ steps.p.outputs.page_url }}"}
+    steps:
       - {id: p, uses: actions/deploy-pages@v5}
