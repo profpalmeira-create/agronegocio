@@ -5,7 +5,10 @@ essenciais são as duas séries de arroz explicitadas abaixo. Não se
 reconstroem códigos de ausência das demais culturas.
 """
 import math
+import re
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
 CAMPOS = ("ha", "col", "q", "v")
 CULTURAS = ("Arroz", "Soja")
@@ -14,6 +17,9 @@ SEM_SERIE_ARROZ = frozenset(("Arroio do Padre", "Morro Redondo"))
 # IBGE. Uma ocorrência legítima fora da faixa exige revisão, não alteração
 # do dado. Nunca se exige mínimo municipal: pode haver perda de safra.
 FAIXAS = {"Soja": (300, 6000), "Arroz": (3000, 13000)}
+# Faixas de triagem do preço relativo ao RS, propostas pelo Claude para
+# 2005–2025. Não são normas do IBGE nem limites de preços de mercado.
+FAIXAS_PRECO = {"Soja": (1/3, 2), "Arroz": (.4, 2)}
 
 
 def _exigir(condicao, mensagem):
@@ -50,6 +56,12 @@ def validar_pam(dados, municipios, recorte):
     for i, fator in enumerate(dados["ipca"]):
         _exigir(_numero(fator) and fator >= 1, f"PAM: fator IPCA inválido: {anos[i]}")
     _exigir(dados["ipca"][-1] == 1, "PAM: fator IPCA do último ano deve ser 1")
+
+    # A média anual pode ter deflação ou estabilidade no futuro. A regra
+    # então interrompe a validação para revisão, sem corrigir os fatores.
+    for i in range(1,n):
+        _exigir(dados["ipca"][i-1] > dados["ipca"][i],
+                f"PAM: IPCA não estritamente decrescente: {anos[i-1]} a {anos[i]}")
 
     def valor(m, c, k, i):
         # Só é chamada após a validação das séries essenciais. A exceção
@@ -122,6 +134,25 @@ def validar_pam(dados, municipios, recorte):
                 _exigir(minimo <= rendimento <= maximo,
                         f"PAM: produtividade agregada fora de escala: {nome}, {c}, {ano}, {rendimento:.1f} kg/ha")
 
+    # v está em milhares de reais e q em toneladas para arroz e soja;
+    # a razão dos preços da mesma cultura e ano cancela as unidades.
+    for m in sorted(municipios):
+        for c in CULTURAS:
+            minimo,maximo = FAIXAS_PRECO[c]
+            for i,ano in enumerate(anos):
+                q = valor(m,c,"q",i)
+                if q == 0:
+                    continue
+                qrs = valor("RS",c,"q",i)
+                vrs = valor("RS",c,"v",i)
+                # A faixa agregada do RS assegura qrs > 0, e a regra
+                # de coerência assegura vrs > 0, antes deste cálculo.
+                relativo = (valor(m,c,"v",i)/q)/(vrs/qrs)
+                _exigir(minimo <= relativo <= maximo,
+                        f"PAM: preço implícito fora de escala: {m}, {c}, {ano}, {relativo:.6f} vezes RS")
+                if relativo < .5:
+                    print(f"ALERTA PAM: preço implícito abaixo de 0,5: {m}, {c}, {ano}, {relativo:.6f} vezes RS")
+
 
 class TestIntegridadePAM(unittest.TestCase):
     def setUp(self):
@@ -129,7 +160,7 @@ class TestIntegridadePAM(unittest.TestCase):
         self.recorte = self.municipios[:24]
         self.dados = {
             "anos": [str(a) for a in range(2005, 2020)],
-            "ipca": [1.5]*14+[1],
+            "ipca": [1.0+(14-i)/20 for i in range(15)],
             "total": {m: [80]*15 for m in self.municipios + ["RS"]},
             "linhas": {m: {c: {"ha": [10]*15, "col": [10]*15, "q": [30 if c=="Soja" else 80]*15, "v": [40]*15}
                            for c in CULTURAS} for m in self.municipios + ["RS"]},
@@ -276,6 +307,7 @@ class TestIntegridadePAM(unittest.TestCase):
 
     def test_sem_minimo_municipal(self):
         self.dados["linhas"]["M0"]["Soja"]["q"][0] = .18  # 18 kg/ha
+        self.dados["linhas"]["M0"]["Soja"]["v"][0] = .24  # preço coerente
         self.validar()
 
     def test_perda_total_municipal_com_area_plantada(self):
@@ -378,6 +410,77 @@ class TestIntegridadePAM(unittest.TestCase):
     def test_outra_cultura_valor_arredondado_zero(self):
         self.dados["linhas"]["M0"]["Limão"] = {"ha":[1]*15,"col":[1]*15,"q":[1]*15,"v":[0]*15}
         self.validar()
+
+    def falha_exata(self, mensagem):
+        with self.assertRaisesRegex(ValueError, "^"+re.escape(mensagem)+"$"):
+            self.validar()
+
+    # Preço implícito: alteramos apenas v ou q dentro da faixa de produtividade
+    # e mantemos os totais ajustados quando necessário.
+    def test_preco_soja_abaixo_minimo(self):
+        self.dados["linhas"]["M0"]["Soja"]["v"][0] = 10
+        self.falha_exata("PAM: preço implícito fora de escala: M0, Soja, 2005, 0.250000 vezes RS")
+
+    def test_preco_arroz_abaixo_minimo(self):
+        self.dados["linhas"]["M0"]["Arroz"]["v"][0] = 15
+        self.falha_exata("PAM: preço implícito fora de escala: M0, Arroz, 2005, 0.375000 vezes RS")
+
+    def test_preco_acima_maximo(self):
+        for c in CULTURAS:
+            with self.subTest(c=c):
+                self.setUp()
+                self.dados["linhas"]["M0"][c]["v"][0] = 100
+                self.dados["total"]["M0"][0] = 140
+                self.falha_exata(f"PAM: preço implícito fora de escala: M0, {c}, 2005, 2.500000 vezes RS")
+
+    def test_preco_abaixo_meio_alerta_sem_bloqueio(self):
+        for c in CULTURAS:
+            with self.subTest(c=c):
+                self.setUp()
+                self.dados["linhas"]["M0"][c]["v"][0] = 18
+                saida=StringIO()
+                with redirect_stdout(saida):
+                    self.validar()
+                self.assertIn(f"ALERTA PAM: preço implícito abaixo de 0,5: M0, {c}, 2005, 0.450000 vezes RS",saida.getvalue())
+
+    def test_preco_limites_inclusivos(self):
+        for c,(minimo,maximo) in FAIXAS_PRECO.items():
+            with self.subTest(c=c):
+                self.setUp()
+                self.dados["linhas"]["M0"][c]["v"][0] = 40*minimo
+                with redirect_stdout(StringIO()):
+                    self.validar()
+                self.dados["linhas"]["M0"][c]["v"][0] = 40*maximo
+                self.dados["total"]["M0"][0] = 40+40*maximo
+                self.validar()
+
+    def test_preco_meio_sem_alerta(self):
+        self.dados["linhas"]["M0"]["Soja"]["v"][0] = 20
+        saida=StringIO()
+        with redirect_stdout(saida):
+            self.validar()
+        self.assertNotIn("ALERTA PAM:",saida.getvalue())
+
+    def test_preco_com_quantidade_zero_nao_divide(self):
+        self.zerar("M0","Soja")
+        saida=StringIO()
+        with redirect_stdout(saida):
+            self.validar()
+        self.assertNotIn("ALERTA PAM:",saida.getvalue())
+
+    def test_valor_rs_vezes_dez(self):
+        for serie in self.dados["linhas"]["RS"].values():
+            serie["v"][0] *= 10
+        self.dados["total"]["RS"][0] *= 10
+        self.falha_exata("PAM: preço implícito fora de escala: Arroio do Padre, Arroz, 2005, 0.100000 vezes RS")
+
+    def test_ipca_fatores_iguais(self):
+        self.dados["ipca"][1] = self.dados["ipca"][0]
+        self.falha_exata("PAM: IPCA não estritamente decrescente: 2005 a 2006")
+
+    def test_ipca_fator_crescente(self):
+        self.dados["ipca"][1] = self.dados["ipca"][0]+.01
+        self.falha_exata("PAM: IPCA não estritamente decrescente: 2005 a 2006")
 
 
 def testar_validacao():
