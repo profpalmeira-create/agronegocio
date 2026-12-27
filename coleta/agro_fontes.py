@@ -17,7 +17,7 @@ def main():
      pib=ibge(5938,"PIB dos Municípios","anual","2021"),ipca=ibge(1737,"IPCA","mensal"),
      comex=dict(nome="MDIC, Comex Stat",url="https://comexstat.mdic.gov.br/pt/municipio",dado=f"{MESES[int(c['monthNumber'])-1]}/{c['year']}",atualizado=f"{d}/{m}/{a}",periodicidade="mensal"),
      psr=dict(nome="Ministério da Agricultura, SISSER/PSR",url="https://dados.agricultura.gov.br/dataset/sisser3",dado=f"apólices até {s['ultimo_ano']}, indenizações até {s['ultimo_ind']}",atualizado="/".join(reversed(s["base"].split("-"))),periodicidade="mensal; histórico anual"),
-     estban=dict(nome="Banco Central, Estban",url="https://www.bcb.gov.br/estatisticas/estatisticabancariamunicipios",dado=le("economia")["credito"]["ate"],atualizado="não informado no arquivo",periodicidade="mensal"),
+     sicor=dict(nome="Banco Central, Matriz de Dados do Crédito Rural (Sicor)",url="https://dadosabertos.bcb.gov.br/dataset/matrizdadoscreditorural",dado="contratos até "+le("credito")["ate"],atualizado="data não informada; consulta em "+le("credito")["consulta"],periodicidade="mensal"),
      cadastro=dict(nome=S+"Cadastro Olivícola",url=G+"202208/25095747-circular-tecnica-13-cadastro-olivicola-2022-final.pdf",dado="2022",atualizado="agosto de 2022",periodicidade="sem data fixa (edições de 2017 e 2022)"),
      safras=dict(nome=S+"Pró-Oliva, safras",url=G+"202608/05090743-safras-2023-2024-2025-2026.pdf",dado="safra 2026",atualizado="agosto de 2026",periodicidade="anual, por safra"),
      evolucao=dict(nome=S+"Pró-Oliva, evolução desde 2010",url=G+"202508/18121051-evolucao-producao-azeites-2010-2024-congreso-uy.pdf",dado="2006 a 2024",atualizado="agosto de 2025",periodicidade="sem data fixa"),

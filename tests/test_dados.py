@@ -18,4 +18,7 @@ s=le("seguro"); assert len(s["municipios"])==42 and all(v is None or v[0]>=s["mi
 assert not any(k in json.dumps(s).upper() for k in("CPF","SEGURADO","DOCUMENTO"))
 for n in s["recortes"]:
     assert all(x[1]<=y[1] for x,y in zip(s["recortes"][n]["Soja"]["serie"],s["recortes"]["RS"]["Soja"]["serie"]))
+c=le("credito"); assert len(c["linhas"])==43
+for i in range(len(c["safras"])):
+    assert 0<sum(c["linhas"][m]["custeio"]["Total"][i] for m in M)<c["linhas"]["RS"]["custeio"]["Total"][i]
 print("dados conferidos:",len(M),"municipios,",l["anos"][0],"a",l["anos"][-1])

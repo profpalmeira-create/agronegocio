@@ -19,6 +19,7 @@ jobs:
       - {name: Economia, id: economia, if: github.event_name != 'push', continue-on-error: true, run: python coleta/agro_economia.py}
       - {name: Oliva, id: oliva, if: github.event_name != 'push', continue-on-error: true, run: python coleta/agro_oliva.py}
       - {name: Seguro rural, id: seguro, if: github.event_name != 'push', continue-on-error: true, timeout-minutes: 30, run: python coleta/agro_seguro.py}
+      - {name: Credito rural, id: credito, if: github.event_name != 'push', continue-on-error: true, timeout-minutes: 30, run: python coleta/agro_credito.py}
       - {name: Datas das fontes, id: fontes, if: github.event_name != 'push', continue-on-error: true, run: python coleta/agro_fontes.py}
       - name: Conferir os dados antes de publicar
         run: python tests/test_dados.py
@@ -33,5 +34,5 @@ jobs:
         with: {path: site}
       - {id: p, uses: actions/deploy-pages@v5}
       - name: Avisar se alguma fonte falhou
-        if: ${{ steps.ibge.outcome == 'failure' || steps.economia.outcome == 'failure' || steps.oliva.outcome == 'failure' || steps.fontes.outcome == 'failure' || steps.seguro.outcome == 'failure' }}
+        if: ${{ steps.ibge.outcome == 'failure' || steps.economia.outcome == 'failure' || steps.oliva.outcome == 'failure' || steps.fontes.outcome == 'failure' || steps.seguro.outcome == 'failure' || steps.credito.outcome == 'failure' }}
         run: exit 1
