@@ -1,36 +1,42 @@
-"""Ultima barreira antes de publicar. Cada commit da main desde o marco precisa vir de um pedido aprovado pelo titular naquele SHA exato,
-com a verificacao `integridade` verde e o mesmo conteudo aprovado. Em pedido de dados, o manifesto tem de bater com os arquivos. Na duvida, nao publica.
-Uso: MARCO=<sha> GITHUB_REPOSITORY=dono/repo confere_aprovacao.py   (MARCO e variavel do repositorio, definida pelo titular; nao fica em arquivo)"""
-import hashlib,json,os,subprocess,sys
-RAIZ=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); TITULAR="profpalmeira-create"; CHECK="integridade"
-class Recusa(Exception): pass
-def git(*a,txt=True):
-    r=subprocess.run(["git",*a],cwd=RAIZ,capture_output=True,text=txt)
-    if r.returncode: raise Recusa("git "+" ".join(a)+" falhou")
-    return r.stdout.strip() if txt else r.stdout
-def api(c):
-    r=subprocess.run(["gh","api","--paginate","--slurp",c],capture_output=True,text=True)
-    if r.returncode: raise Recusa("GitHub nao respondeu: "+c)
-    return json.loads(r.stdout)
-def exige(ok,m):
-    if not ok: raise Recusa(m)
-def manifesto(c,ramo):
-    tipo=ramo.split("/")[1].split("-")[0]; mid=ramo.rsplit("-",1)[1]; m=json.loads(git("show",f"{c}:registros/{tipo}-{mid}.json"))
-    exige(hashlib.sha256(json.dumps(m,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()[:12]==mid,"manifesto nao corresponde ao pedido "+ramo); exige(m["base"]==git("rev-parse",c+"^1"),"base diferente da aprovada em "+ramo); exige(m["situacao"]!="erro","conjunto com erro de integridade: "+ramo)
-    for f,h in m["arquivos"].items(): exige(hashlib.sha256(git("show",f"{c}:site/data/{f}",txt=False)).hexdigest()==h,"SHA-256 diferente do aprovado: "+f)
-    exige(set(git("diff","--name-only",c+"^1",c).splitlines())<={*("site/data/"+f for f in m["arquivos"]),f"registros/{tipo}-{mid}.json",f"registros/{tipo}-{mid}.tsv"},"pedido de dados mexeu em outros arquivos: "+ramo)
-def confere(c,repo,api=api):
-    ps=[p for pg in api(f"repos/{repo}/commits/{c}/pulls") for p in pg if p.get("merged_at") and p.get("merge_commit_sha")==c and p["base"]["ref"]=="main"]; exige(len(ps)==1,f"{c[:7]} entrou na main sem pedido"); p=ps[0]; n,h=p["number"],p["head"]["sha"]
-    exige(p["user"]["login"]!=TITULAR,f"pedido {n} foi aberto pela conta do titular; ninguem aprova o proprio pedido")
-    v=[r for pg in api(f"repos/{repo}/pulls/{n}/reviews") for r in pg if r["user"]["login"]==TITULAR and r["state"] in("APPROVED","CHANGES_REQUESTED","DISMISSED")]; exige(v and v[-1]["state"]=="APPROVED",f"pedido {n} sem aprovacao do titular"); exige(v[-1]["commit_id"]==h,f"pedido {n} mudou depois da aprovacao")
-    k=sorted((x for pg in api(f"repos/{repo}/commits/{h}/check-runs") for x in pg["check_runs"] if x["name"]==CHECK and x["app"]["slug"]=="github-actions"),key=lambda x:x["id"]); exige(k and k[-1]["conclusion"]=="success",f"pedido {n} sem a verificacao {CHECK} verde no commit aprovado")
-    exige(git("rev-parse",c+"^{tree}")==git("rev-parse",h+"^{tree}"),f"o conteudo da main difere do aprovado no pedido {n}; a branch estava desatualizada")
-    if p["head"]["ref"].startswith("dados/"): manifesto(c,p["head"]["ref"])
-    return n
+"""Confere a decisao do titular. Na duvida, recusa.
+  confere_aprovacao.py pedido N   antes do merge: ha aprovacao do titular no commit atual e, se o IBGE revisou numero publicado, ela reconhece a revisao.
+  confere_aprovacao.py main       antes de publicar: cada commit da main desde o MARCO veio de um pedido assim, com a verificacao obrigatoria verde.
+Variaveis: GITHUB_REPOSITORY e, para main, MARCO (variavel do repositorio, definida pelo titular; nao fica em arquivo)."""
+import os,re,sys
+import manifesto as M
+from gh import Recusa,TITULAR,api,eh,exige,repo
+FLUXO=".github/workflows/testes.yml"; TRABALHO="integridade"; PASSOS=("Regras de integridade","Dados do pedido")
+def aprovacao(n,h,ate=None,api=api):
+    """Ultima posicao do titular no pedido: tem de ser APPROVED, no commit h e antes do merge."""
+    v=[r for r in api(f"repos/{repo()}/pulls/{n}/reviews") if eh(r["user"],TITULAR) and r["state"] in("APPROVED","CHANGES_REQUESTED","DISMISSED") and (ate is None or r["submitted_at"]<=ate)]; exige(v,f"pedido {n} sem aprovacao do titular"); r=max(v,key=lambda x:(x["submitted_at"],x["id"]))
+    exige(r["state"]=="APPROVED",f"pedido {n} sem aprovacao do titular"); exige(r["commit_id"]==h,f"pedido {n} mudou depois da aprovacao"); return r
+def declaracao(r,m,i):
+    """Revisao do IBGE: aprovar nao basta; o texto reconhece o manifesto e diz o motivo."""
+    if m["situacao"]!="revisao": return
+    t=(r.get("body") or "").replace("\r",""); exige(f"Reconheço a revisão do IBGE no manifesto {i}." in t,"a aprovacao nao reconhece a revisao do IBGE neste manifesto"); x=re.search(r"^Motivo:[ \t]*(\S.*)$",t,re.M); exige(x and len(x[1].strip())>=15,"a aprovacao da revisao nao diz o motivo")
+def verificacao(p,ate,api=api):
+    """A execucao mais recente do fluxo certo, no evento certo e no commit certo, terminou verde antes do merge e passou pelos passos exigidos."""
+    n,h=p["number"],p["head"]["sha"]; rs=[r for r in api(f"repos/{repo()}/actions/workflows/testes.yml/runs?event=pull_request&head_sha={h}","workflow_runs") if r["path"].split("@")[0]==FLUXO and r["event"]=="pull_request" and r["head_sha"]==h and (r["head_repository"] or {}).get("full_name")==repo() and r["created_at"]<=ate]
+    exige(rs,f"pedido {n} sem execucao de {FLUXO} no commit aprovado"); r=max(rs,key=lambda x:(x["run_number"],x["run_attempt"])); exige((r["status"],r["conclusion"])==("completed","success") and r["updated_at"]<=ate,f"pedido {n}: {FLUXO} nao terminou verde antes do merge")
+    js=[j for j in api(f"repos/{repo()}/actions/runs/{r['id']}/jobs","jobs") if j["name"]==TRABALHO]; exige(len(js)==1 and js[0]["conclusion"]=="success" and js[0]["head_sha"]==h,f"pedido {n}: trabalho {TRABALHO} ausente ou sem sucesso"); ok={s["name"] for s in js[0]["steps"] if s["conclusion"]=="success"}; exige(set(PASSOS)<=ok,f"pedido {n}: a verificacao nao executou todos os passos exigidos")
+def do_pedido(p,ate=None,api=api):
+    exige(p["base"]["ref"]=="main" and (p["head"]["repo"] or {}).get("full_name")==repo(),"pedido de fora do repositorio ou para outra branch"); exige(not eh(p["user"],TITULAR) and p["user"].get("id")!=TITULAR[1],f"pedido {p['number']} foi aberto pela conta do titular; ninguem aprova o proprio pedido"); return aprovacao(p["number"],p["head"]["sha"],ate,api)
+def commit(c,api=api):
+    ps=[p for p in api(f"repos/{repo()}/commits/{c}/pulls") if p.get("merged_at") and p.get("merge_commit_sha")==c and p["base"]["ref"]=="main"]; exige(len(ps)==1,f"{c[:7]} entrou na main sem pedido"); p=ps[0]; h,ate=p["head"]["sha"],p["merged_at"]; pai=M.git("rev-parse",c+"^1")
+    r=do_pedido(p,ate,api); verificacao(p,ate,api); exige(M.git("merge-base",pai,h)==pai and M.git("rev-parse",c+"^{tree}")==M.git("rev-parse",h+"^{tree}"),f"o conteudo da main difere do aprovado no pedido {p['number']}; a branch estava desatualizada")
+    x=M.pedido(pai,c,recalcula=False)
+    if x: declaracao(r,*x)
+    print(c[:7],"pedido",p["number"],"aprovacao",r["html_url"],"sem dados" if not x else f"{x[0]['tipo']} {x[0]['situacao']} {x[1]}"); return p["number"]
 def main():
     try:
-        m,repo=os.environ.get("MARCO","").strip(),os.environ["GITHUB_REPOSITORY"]; exige(len(m)==40,"MARCO nao definido pelo titular"); cs=git("rev-list","--first-parent","HEAD").split(); exige(m in cs,"MARCO fora da main")
-        for c in reversed(cs[:cs.index(m)]): print(c[:7],"aprovado no pedido",confere(c,repo))
-    except (Recusa,KeyError,ValueError,TypeError) as e: print("NAO PUBLICAR:",e); return 1
-    print("todos os commits desde o marco foram aprovados pelo titular"); return 0
+        if sys.argv[1:2]==["pedido"] and len(sys.argv)==3:
+            n=int(sys.argv[2]); ps=[p for p in api(f"repos/{repo()}/pulls?state=open") if p["number"]==n]; exige(len(ps)==1,"pedido nao esta aberto"); p=ps[0]; r=do_pedido(p); x=M.pedido("origin/main",p["head"]["sha"],recalcula=False)
+            if x: declaracao(r,*x)
+            print("decisao do titular confere:",r["html_url"]); return 0
+        if sys.argv[1:]==["main"]:
+            m=os.environ.get("MARCO","").strip(); exige(M.SHA.fullmatch(m),"MARCO nao definido pelo titular"); cs=M.git("rev-list","--first-parent","HEAD").split(); exige(m in cs,"MARCO fora da main")
+            for c in reversed(cs[:cs.index(m)]): commit(c)
+            print("todos os commits desde o marco foram aprovados pelo titular"); return 0
+        print("uso: confere_aprovacao.py pedido N | main"); return 2
+    except (Recusa,KeyError,ValueError,TypeError,AttributeError) as e: print("RECUSADO:",type(e).__name__,e); return 1
 if __name__=="__main__": sys.exit(main())

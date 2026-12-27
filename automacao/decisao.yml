@@ -1,0 +1,20 @@
+# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo. Antes, cumprir automacao/LIGAR.md.
+# Roda a cada revisao registrada no pedido. Obrigatorio: sem a decisao do titular no commit atual, nao ha merge.
+name: Conferir decisao
+on: {pull_request_review: {types: [submitted, edited, dismissed]}}
+permissions: {contents: read, pull-requests: read}
+jobs:
+  decisao-do-titular:
+    if: github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: main, fetch-depth: 0, persist-credentials: false}   # usa o codigo da main, nao o do pedido
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - name: Decisao do Eduardo neste commit
+        env: {GH_TOKEN: "${{ github.token }}", N: "${{ github.event.pull_request.number }}"}
+        run: |
+          git fetch -q "https://github.com/$GITHUB_REPOSITORY" "refs/pull/$N/head"
+          python automacao/confere_aprovacao.py pedido "$N"

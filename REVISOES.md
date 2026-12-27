@@ -102,5 +102,11 @@
   4. **I4, nota deduzida da falta de dado:** corrigido. A mudança passa a ser registrada à mão, por ano, em `site/agro.js`.
   5. **I5, verificação e revisão histórica:** corrigido no desenho. Erro de integridade é verificação obrigatória; revisão do IBGE é sinal separado, que o Eduardo decide. O token de escrita ficou fora da coleta.
 - Ficha do IPCA: passa a informar o período usado nas correções (médias anuais até 2025), e não o último mês divulgado. É a única mudança em `site/data`.
-- Ensaio: `python tests/test_separa.py`, 17 testes com coletores e GitHub simulados; `python tests/test_aprovacao.py`, 14 testes da barreira de publicação. Não houve execução no GitHub.
+- Segunda auditoria do ChatGPT, no commit 5b30270: I4 resolvido; ajustes A1 a A3 no código e B1 a B3 nas configurações. Resposta do Claude:
+  1. **A1, verificação homônima e decisão:** `confere_aprovacao.py` exige a execução mais recente do fluxo `testes.yml`, no evento de pedido, no commit aprovado, verde antes do merge e com os passos obrigatórios executados. O Eduardo é reconhecido por nome e número. Revisão do IBGE exige reconhecimento do manifesto e motivo no texto da aprovação.
+  2. **A2, manifesto:** `automacao/manifesto.py` é a regra única. Vale para qualquer pedido que mexa em dados, pelo diff e não pelo nome da branch. Situação e relatório são recalculados antes de abrir o pedido e na verificação obrigatória. Saída 1 do comparador só conta como revisão se ele terminou e contou divergências.
+  3. **A3, isolamento e recuperação:** cada fonte é testada sozinha, com suas fichas; ficha que falta segura só a sua fonte. Branch enviada sem pedido é retomada se o conteúdo for idêntico. O robô só toca em pedido dele, e o anterior só fecha depois que o novo existe.
+  4. **B1 a B3:** em `automacao/LIGAR.md`, com a ordem para ligar.
+- Ensaios: `python tests/test_separa.py`, 27 testes, e `python tests/test_aprovacao.py`, 27 testes, com coletores e GitHub simulados. Não houve execução no GitHub.
+- A mudança em `fontes.json` tem manifesto manual em `registros/`.
 - Pendentes: `automacao/LIGAR.md` inteiro e a extração independente das demais células do IBGE.

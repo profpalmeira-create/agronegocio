@@ -40,4 +40,4 @@ jobs:
           python3 automacao/abre_pedido.py
       - name: Avisar se alguma fonte falhou
         if: ${{ !cancelled() }}
-        run: python3 -c "import json,sys;f=[k for k,v in json.load(open('saida/estado.json')).items() if not v];print('falharam:',f);sys.exit(bool(f))"
+        run: python3 -c "import json,sys;f={k:v for k,v in json.load(open('saida/estado.json')).items() if v!='ok'};print('falharam:',f);sys.exit(bool(f))"

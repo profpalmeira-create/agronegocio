@@ -1,0 +1,11 @@
+{
+ "versao": 1,
+ "tipo": "manual",
+ "base": "3a175fabbf7434fb12e533efbc02e5f2f9a6366b",
+ "situacao": "ok",
+ "arquivos": {
+  "fontes.json": "8cbf132e17cf8bb0724fdfbf8af9b2f3f6d8183aa648092563539679e59ff6a7"
+ },
+ "relatorio": null,
+ "motivo": "Ficha do IPCA passa a informar o período usado nas correções, e não o último mês divulgado"
+}

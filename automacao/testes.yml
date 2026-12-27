@@ -1,28 +1,18 @@
 # INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo. Antes, cumprir automacao/LIGAR.md.
+# confere_aprovacao.py exige este arquivo, o trabalho integridade e os passos "Regras de integridade" e "Dados do pedido" com estes nomes.
 name: Conferir pedido
 on: {pull_request: {branches: [main]}}
 permissions: {contents: read}
 jobs:
   integridade:                            # obrigatorio: erro aqui impede o merge, sem excecao
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with: {fetch-depth: 0}
+        with: {fetch-depth: 0, persist-credentials: false}
       - uses: actions/setup-python@v7
         with: {python-version: "3.12"}
       - {name: Regras de integridade, run: python tests/test_dados.py}
+      - {name: Dados do pedido, run: python automacao/manifesto.py confere origin/main}   # manifesto fiel, situacao recalculada, nada fora da lista
       - {name: Ensaio da automacao, run: python tests/test_separa.py}
-      - {name: Ensaio da barreira de publicacao, run: python tests/test_aprovacao.py}
-      - name: Comparacao da PAM concluida
-        run: |
-          c=0; python tests/compara_pam.py --base origin/main > r.txt || c=$?; tail -2 r.txt
-          [ "$c" -le 1 ]                    # 2 ou mais e erro de estrutura; 1 e revisao do IBGE, tratada abaixo
-  revisao-do-ibge:                        # nao obrigatorio: vermelho quer dizer que o Eduardo precisa decidir
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with: {fetch-depth: 0}
-      - name: Verificar se numero ja publicado mudou
-        run: python3 tests/compara_pam.py --base origin/main
+      - {name: Ensaio da decisao, run: python tests/test_aprovacao.py}
