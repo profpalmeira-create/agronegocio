@@ -106,6 +106,20 @@ def comparar(anterior,novo):
     anos_ant=set(ia)
     ultimo=max(anos_ant)
     mudancas=[]
+    # O coletor omite séries sem valor. A entrada/saída de uma cultura
+    # inteira com histórico explicitamente zerado não revisa um valor
+    # publicado. Não confundir com município/ano removido, ou nulo.
+    historico_zerado={}
+    if anos_ant <= set(ib):
+        for m in anterior["linhas"].keys() & novo["linhas"].keys():
+            ca,cb=anterior["linhas"][m],novo["linhas"][m]
+            for c in ca.keys() ^ cb.keys():
+                entrou=c in cb
+                fonte=b if entrou else a
+                if all(numero(v) and v==0 for y in anos_ant for k in CAMPOS
+                       for v in (fonte.get((m,c,k,y),AUSENTE),)):
+                    historico_zerado[m,c]=("cultura nova, histórico zerado" if entrou
+                                            else "cultura retirada, histórico zerado")
     for m,c,k,ano in sorted(a.keys()|b.keys()):
         antigo=a.get((m,c,k,ano),AUSENTE)
         atual=b.get((m,c,k,ano),AUSENTE)
@@ -114,6 +128,9 @@ def comparar(anterior,novo):
         if ano not in anos_ant and ano>ultimo:
             nivel="INFO"
             motivo="ano novo"
+        elif ano in anos_ant and (m,c) in historico_zerado:
+            nivel="INFO"
+            motivo=historico_zerado[m,c]
         else:
             nivel="ERRO" if c in ESSENCIAIS else "ALERTA"
             if ano not in ib:
