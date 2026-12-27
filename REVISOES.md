@@ -96,5 +96,5 @@
 
 - Painel: nota no gráfico "Arroz e soja somados, contra o Estado" e parágrafo no método sobre os produtos que o IBGE passou a pesquisar em 2025. O texto é calculado a partir dos dados e segue o recorte. Nos 24 municípios, a parte de arroz e soja em 2025 é 89,9%, e seria 90,5% sem canola, morango e pimentão; no RS, 59,3% e 60,2%.
 - Automação: `automacao/coleta.yml` coleta e abre pedidos de aprovação; nunca grava na `main`. `automacao/separa.py` põe a PAM e a pecuária em pedido próprio, com relatório e SHA-256, para não segurar crédito, seguro e demais fontes. `automacao/testes.yml` confere cada pedido e `automacao/publica.yml` publica só o que está na `main`. Substituem `automacao/atualiza.yml`, que gravava direto na `main`.
-- Ensaio: `python tests/test_separa.py`, 8 testes em repositório temporário, com o GitHub simulado. Não houve execução no GitHub.
+- Ensaio: `python tests/test_separa.py`, 9 testes em repositório temporário, com o GitHub simulado. Não houve execução no GitHub.
 - Tudo segue inativo até a aprovação do Eduardo. Pendentes: conta separada para os agentes, proteção da `main` e extração independente do IBGE.

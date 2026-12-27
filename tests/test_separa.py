@@ -5,7 +5,7 @@ class TestSepara(unittest.TestCase):
     def setUp(self):
         self.t=tempfile.TemporaryDirectory(); self.addCleanup(self.t.cleanup); self.p=os.path.join(self.t.name,"p"); self.o=os.path.join(self.t.name,"o.git"); self.log=os.path.join(self.t.name,"gh.log")
         shutil.copytree(RAIZ,self.p,ignore=shutil.ignore_patterns(".git","raw","saida","__pycache__")); b=os.path.join(self.t.name,"bin"); os.makedirs(b)
-        with open(os.path.join(b,"gh"),"w") as f: f.write(f'#!/bin/sh\necho "$@" >> {self.log}\n')
+        with open(os.path.join(b,"gh"),"w") as f: f.write(f'#!/bin/sh\necho "$@" >> {self.log}\ncase "$*" in *"--json state"*) cat {self.log}.estado 2>/dev/null;; *"--json number"*) grep -q OPEN {self.log}.estado 2>/dev/null && echo 7;; esac\nexit 0\n')
         os.chmod(os.path.join(b,"gh"),0o755); self.env={**os.environ,"PATH":b+":"+os.environ["PATH"],"GITHUB_OUTPUT":os.path.join(self.t.name,"out"),"PYTHONDONTWRITEBYTECODE":"1"}
         self.r("git init -q -b main && git config user.name t && git config user.email t@example.invalid && git add -A && git commit -qm base && git init -q --bare "+self.o+" && git remote add origin "+self.o+" && git push -q origin main"); self.base=self.r("git rev-parse HEAD").strip(); self.env["BASE_SHA"]=self.base
     def r(self,c,ok=True):
@@ -39,7 +39,16 @@ class TestSepara(unittest.TestCase):
         self.assertEqual(self.r("git ls-remote origin refs/heads/main").split()[0],self.base)
         dif=lambda b:self.r(f"git diff --name-only {self.base} origin/{b}").split(); self.r("git fetch -q origin")
         self.assertEqual(dif("dados/rotina"),[D+"/economia.json"]); self.assertEqual(dif(b),[f"registros/pam-{o['pam_id']}.tsv",D+"/fontes.json",D+"/lavouras.json",D+"/pecuaria.json"])
-        n=open(self.log).read().count("pr create"); self.assertEqual(n,2); self.r(f"bash automacao/abre_pedido.sh pam {b} PAM"); self.assertEqual(open(self.log).read().count("pr create"),2)
+        n=open(self.log).read().count("pr create"); self.assertEqual(n,2); 
+        self.estado("OPEN"); x=self.r(f"bash automacao/abre_pedido.sh pam {b} PAM"); self.assertIn("sobre a main atual",x); self.estado("CLOSED"); x=self.r(f"bash automacao/abre_pedido.sh pam {b} PAM"); self.assertIn("recusado",x); self.assertEqual(open(self.log).read().count("pr create"),2)
+    def estado(self,e): open(self.log+".estado","w").write(e+"\n")
+    def test_aprovar_a_rotina_antes_nao_trava_a_pam(self):
+        def coleta(): self.ano_novo(); f=self.le("fontes.json"); f["fontes"]["ipca"]["dado"]="dez/2099"; self.poe("fontes.json",f)
+        coleta(); _,o=self.separa(); b="dados/pam-"+o["pam_id"]; self.r(f"bash automacao/abre_pedido.sh pam {b} PAM"); self.r("bash automacao/abre_pedido.sh rotina dados/rotina Rotina")
+        self.r("git switch -q main && git fetch -q origin && git merge -q --no-ff -m rotina origin/dados/rotina && git push -q origin main"); self.assertNotEqual(self.r(f"git merge --no-ff -m pam origin/{b}",False).returncode,0)   # o conflito existe
+        self.r("git merge --abort"); self.env["BASE_SHA"]=self.r("git rev-parse HEAD").strip(); coleta(); _,o2=self.separa(); self.assertEqual((o2["pam_id"],o2["rotina"]),(o["pam_id"],"false"))
+        self.estado("OPEN"); self.r(f"bash automacao/abre_pedido.sh pam {b} PAM"); self.assertIn("pr edit 7",open(self.log).read()); self.r("git switch -q main && git fetch -q origin"); self.r(f"git merge -q --no-ff -m pam origin/{b}")
+        f=self.le("fontes.json")["fontes"]; self.assertEqual((f["ipca"]["dado"],f["pam"]["dado"]),("dez/2099",self.le("lavouras.json")["anos"][-1])); self.r(sys.executable+" tests/test_dados.py")
     def test_revisao_historica_exige_decisao(self):
         l=self.le("lavouras.json"); s=l["linhas"]["Bagé"]["Soja"]["q"]; s[7]+=1; self.poe("lavouras.json",l); c,o=self.separa(); self.assertEqual((c,o["pam"],o["pam_situacao"],o["rotina"]),(0,"true","revisao","false"))
         t=open(os.path.join(self.p,"saida/pam.md"),encoding="utf-8").read(); self.assertIn("Exige decisão",t); self.assertIn("ERRO\tBagé\tSoja\tq\t2012",t)
