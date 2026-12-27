@@ -17,6 +17,7 @@
 | 27/12/2026 | ChatGPT | Comparação entre versões da PAM, preços relativos e trajetória IPCA | 42 municípios e RS, 2005–2025 | 83 testes sintéticos aprovados (58 integridade, 25 comparação); três alertas de preço, nenhum bloqueio; versões idênticas: zero mudanças | [IBGE PAM 5457](https://sidra.ibge.gov.br/tabela/5457), JSON da main 5955a81 | confere com regras de triagem; extração independente continua pendente | PR nº 2 em rascunho; integração pendente |
 | 27/12/2026 | Claude e ChatGPT | Ajustes do parecer do PR nº 2: referência explícita, volume mínimo e testes de regressão | main 5955a81 e dados do PR 7f1844a | 92 testes aprovados (61 integridade e 31 comparação); três alertas de preço, nenhum bloqueio; HEAD e origin/main idênticos ao candidato | [Parecer Claude](https://github.com/profpalmeira-create/agronegocio/pull/2#pullrequestreview-6523765955), JSON armazenado | confere com as regras de triagem; extração independente pendente | revisão em rascunho, integração pendente |
 | 27/12/2026 | ChatGPT | Etapa 3: alertas de ano novo e azeitona essencial na comparação histórica | main c2f8a02, 42 municípios e RS | 108 testes (66 integridade e 42 comparação), três alertas conhecidos, nenhum dado bloqueado | [IBGE PAM 5457](https://sidra.ibge.gov.br/tabela/5457), JSON armazenado | regras verificadas localmente; extração independente pendente | PR nº 3 em rascunho |
+| 27/12/2026 | Claude e ChatGPT | Ajuste impeditivo do PR nº 3: entrada/saída de série com histórico zerado e sete lacunas | PR 02e9fda, PAM 2005–2025 | 121 testes (67 integridade e 54 comparação), três alertas conhecidos e nenhum bloqueio nos dados atuais | [Parecer Claude](https://github.com/profpalmeira-create/agronegocio/pull/3#pullrequestreview-6524033944) | validação local; extração independente pendente | rascunho aguardando nova revisão |
 
 ## Revisão de integridade estatística: etapa 1
 
@@ -74,3 +75,18 @@
 - Conta separada para os agentes, distinguindo suas ações da aprovação do titular.
 - Proteção da main, condicionada à aprovação explícita de Eduardo.
 - Ligação com a automação, incluindo retenção da última versão validada da PAM sem impedir as demais bases, registro de hash e evidências, e proteção contra cache histórico sem revalidação. Nenhuma dessas rotinas foi implementada neste PR.
+
+
+## Ajustes do parecer do PR nº 3
+
+- Exceção restrita à entrada/saída de uma série inteira em município presente nos dois arquivos, com todos os quatro campos explicitamente zero em todos os anos já publicados. Cada célula histórica é registrada como INFO ("cultura nova, histórico zerado" ou "cultura retirada, histórico zerado"); ano novo permanece INFO. Nulo, valor histórico não zero, revisão de série que continua existente, retirada de município ou de ano publicado não ganham a exceção. Vale para todas as culturas, sem mexer nas regras de integridade agronômica.
+- Simulação sobre o JSON armazenado: olival novo em Itaqui em 2026, com histórico 2005–2025 zerado, gera 84 INFO históricas e quatro INFO de ano novo, sem bloqueio; introduzir 1 ha em 2025 nessa série produz 84 divergências bloqueantes. Revisão e retirada de azeitona com histórico não zero em Bagé continuam bloqueando nos testes sintéticos. Entrada/saída com nulo também mantém a classificação anterior.
+- Sete lacunas cobertas por testes de regressão: área de 99 ha com volume inferior a 100 t; repetição exige colheita e quantidade além de área; alertas municipais fora dos 24; agregação dos 42 incluindo os 18 adicionais; alerta de área de arroz; exceções de arroz de Arroio do Padre e Morro Redondo no recorte de 42; dois anos novos usando o ano imediatamente anterior.
+- Execução local: 121 testes aprovados (67 + 54) em `python tests/test_dados.py`, exatamente três alertas históricos de soja e nenhum bloqueio na base atual. `python tests/compara_pam.py` e `python tests/compara_pam.py --base origin/main`: saída 0, arquivos idênticos, zero divergências, SHA-256 bb39befd8e5b5f0f392e5a07b67856e3269492fee3aac7189e22a6b618337a5d. `python tests/simula_ano_novo.py`: saída 0, mesmos resultados dos quatro cenários documentados acima. Ambiente local reconstruído com os arquivos da main c2f8a02 e do PR 02e9fda; não representa nova coleta, execução remota ou extração independente.
+- As cinco sugestões futuras do parecer, **não implementadas** nesta rodada:
+  1. Alerta de queda da produtividade municipal abaixo de um décimo do ano anterior, em áreas de pelo menos 500 ha.
+  2. Diferenciar informação de alerta nos 12 indicadores anuais, destacando variações fora do intervalo observado (exemplo do Claude, soja nos 24: produtividade -52% a +120%, preço -28% a +75%).
+  3. Alerta de IPCA anual fora de faixa a definir (intervalo observado pelo Claude, 2006–2025: 3,2% a 9,3%).
+  4. Resumo padrão mais curto, com arroz, soja, azeitona e total; demais culturas em `--detalhe`.
+  5. Avaliar alteração do coletor para gravar azeitona mesmo sem valor, distinguindo cultura nova de revisão; depende de PR próprio e aprovação.
+- Os intervalos e frequências mencionados no parecer não são limites oficiais do IBGE. O teste histórico do Claude usa a série atual truncada, não versões contemporâneas da divulgação. Extração independente, conta separada dos agentes, proteção da main e ligação com automação continuam pendentes.
