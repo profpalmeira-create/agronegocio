@@ -524,6 +524,22 @@ class TestIntegridadePAM(unittest.TestCase):
         serie["v"][0]=0
         self.falha_exata("PAM: produção positiva sem valor: M0, Soja, 2005")
 
+    def test_area_99_baixo_volume_adverte(self):
+        for valor,mensagem in (
+            (10,"ALERTA PAM: preço implícito fora de escala: M0, Soja, 2005, 0.250000 vezes RS (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)"),
+            (0,"ALERTA PAM: produção positiva sem valor: M0, Soja, 2005 (quantidade municipal abaixo de 100 t e área abaixo de 100 ha)")):
+            with self.subTest(valor=valor):
+                self.setUp()
+                serie=self.dados["linhas"]["M0"]["Soja"]
+                serie["ha"][0]=99
+                antigo=serie["v"][0]
+                serie["v"][0]=valor
+                self.dados["total"]["M0"][0]+=valor-antigo
+                saida=StringIO()
+                with redirect_stdout(saida):
+                    self.validar()
+                self.assertIn(mensagem,saida.getvalue().splitlines())
+
     def test_area_limite_100_preco_bloqueia(self):
         serie=self.dados["linhas"]["M0"]["Soja"]
         serie["ha"][0]=100
