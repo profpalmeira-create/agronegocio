@@ -365,6 +365,135 @@ class TestAnoNovo(unittest.TestCase):
         mudancas=cp.comparar(self.a,self.b)+self.eventos()
         self.assertTrue(all(m.nivel=="INFO" for m in mudancas if m.cultura=="Azeitona"))
 
+    def test_olival_novo_itaqui_historico_zerado(self):
+        self.b["linhas"]["Itaqui"]["Azeitona"]={k:[0,v] for k,v in
+                                               (("ha",10),("col",5),("q",8),("v",20))}
+        mudancas=cp.comparar(self.a,self.b)
+        self.assertFalse(any(m.nivel=="ERRO" for m in mudancas))
+        self.assertEqual([m for m in mudancas if m.municipio=="Itaqui" and
+                          m.cultura=="Azeitona" and m.ano=="2025"],
+                         [cp.Mudanca("INFO","Itaqui","Azeitona",k,"2025",cp.AUSENTE,0,
+                                     "cultura nova, histórico zerado") for k in sorted(cp.CAMPOS)])
+
+    def test_serie_nova_valor_historico_bloqueia(self):
+        self.b["linhas"]["Itaqui"]["Azeitona"]={k:[0,10] for k in cp.CAMPOS}
+        self.b["linhas"]["Itaqui"]["Azeitona"]["ha"][0]=1
+        mudancas=cp.comparar(self.a,self.b)
+        self.assertEqual([m for m in mudancas if m.nivel=="ERRO"],
+                         [cp.Mudanca("ERRO","Itaqui","Azeitona",k,"2025",cp.AUSENTE,
+                                     1 if k=="ha" else 0,"cultura ou campo entrou")
+                          for k in sorted(cp.CAMPOS)])
+
+    def test_azeitona_bage_revisao_e_saida_bloqueiam(self):
+        self.b["linhas"]["Bagé"]["Azeitona"]["ha"][0]=11
+        self.assertIn(cp.Mudanca("ERRO","Bagé","Azeitona","ha","2025",10,11,
+                                 "revisão de valor publicado"),cp.comparar(self.a,self.b))
+        del self.b["linhas"]["Bagé"]["Azeitona"]
+        self.assertEqual([m for m in cp.comparar(self.a,self.b) if m.nivel=="ERRO"],
+                         [cp.Mudanca("ERRO","Bagé","Azeitona",k,"2025",
+                                     10 if k=="ha" else 0,cp.AUSENTE,"cultura ou campo saiu")
+                          for k in sorted(cp.CAMPOS)])
+
+    def test_entrada_saida_zerada_todas_culturas(self):
+        for cultura in ("Arroz","Soja","Azeitona","Trigo"):
+            with self.subTest(cultura=cultura):
+                self.setUp()
+                self.a["linhas"]["Itaqui"].pop(cultura,None)
+                self.b["linhas"]["Itaqui"][cultura]={k:[0,0] for k in cp.CAMPOS}
+                self.assertEqual([m for m in cp.comparar(self.a,self.b) if m.municipio=="Itaqui"
+                                  and m.cultura==cultura and m.ano=="2025"],
+                                 [cp.Mudanca("INFO","Itaqui",cultura,k,"2025",cp.AUSENTE,0,
+                                             "cultura nova, histórico zerado") for k in sorted(cp.CAMPOS)])
+                self.a["linhas"]["Itaqui"][cultura]={k:[0] for k in cp.CAMPOS}
+                del self.b["linhas"]["Itaqui"][cultura]
+                self.assertEqual([m for m in cp.comparar(self.a,self.b) if m.municipio=="Itaqui"
+                                  and m.cultura==cultura],
+                                 [cp.Mudanca("INFO","Itaqui",cultura,k,"2025",0,cp.AUSENTE,
+                                             "cultura retirada, histórico zerado") for k in sorted(cp.CAMPOS)])
+
+    def test_historico_nulo_na_entrada_e_saida(self):
+        for cultura,nivel in (("Azeitona","ERRO"),("Trigo","ALERTA")):
+            with self.subTest(cultura=cultura):
+                self.setUp()
+                self.b["linhas"]["Itaqui"][cultura]={k:[None if k=="q" else 0,10] for k in cp.CAMPOS}
+                self.assertEqual([m for m in cp.comparar(self.a,self.b) if m.municipio=="Itaqui"
+                                  and m.cultura==cultura and m.ano=="2025"],
+                                 [cp.Mudanca(nivel,"Itaqui",cultura,k,"2025",cp.AUSENTE,
+                                             None if k=="q" else 0,"cultura ou campo entrou")
+                                  for k in sorted(cp.CAMPOS)])
+                self.a["linhas"]["Itaqui"][cultura]={k:[None if k=="q" else 0] for k in cp.CAMPOS}
+                del self.b["linhas"]["Itaqui"][cultura]
+                self.assertEqual([m for m in cp.comparar(self.a,self.b) if m.municipio=="Itaqui"
+                                  and m.cultura==cultura],
+                                 [cp.Mudanca(nivel,"Itaqui",cultura,k,"2025",None if k=="q" else 0,
+                                             cp.AUSENTE,"cultura ou campo saiu") for k in sorted(cp.CAMPOS)])
+
+    def test_serie_existente_zerada_para_nulo_nao_e_excecao(self):
+        self.a["linhas"]["Itaqui"]["Azeitona"]={k:[0] for k in cp.CAMPOS}
+        self.b["linhas"]["Itaqui"]["Azeitona"]={k:[0,0] for k in cp.CAMPOS}
+        self.b["linhas"]["Itaqui"]["Azeitona"]["q"][0]=None
+        self.assertIn(cp.Mudanca("ERRO","Itaqui","Azeitona","q","2025",0,None,
+                                 "valor virou nulo"),cp.comparar(self.a,self.b))
+
+    def test_repeticao_nao_alerta_se_colheita_ou_quantidade_mudam(self):
+        for campo in ("col","q"):
+            with self.subTest(campo=campo):
+                self.setUp()
+                self.b["linhas"]["Bagé"]["Soja"][campo][1]+=1
+                self.assertFalse(any(m.municipio=="Bagé" and m.cultura=="Soja" and
+                                     m.campo=="ha/col/q" for m in self.eventos()))
+
+    def test_alertas_municipais_fora_dos_24(self):
+        self.b["linhas"]["Pelotas"]["Soja"]["ha"][1]=1100
+        self.assertIn(cp.Mudanca("ALERTA","Pelotas","Soja","ha","2025–2026",500,1100,
+                     "área plantada mais que dobrou ou caiu a menos da metade (ano anterior >= 500 ha)"),self.eventos())
+        self.assertIn(cp.Mudanca("ALERTA","Pelotas","Arroz","ha/col/q","2025–2026",
+                     "500/500/1000","500/500/1000","área plantada, colhida e quantidade iguais ao ano anterior"),self.eventos())
+
+    def test_recorte_42_inclui_18_adicionais(self):
+        self.b["linhas"]["Pelotas"]["Soja"]["q"][1]=500
+        eventos=self.eventos()
+        self.assertIn(cp.Mudanca("ALERTA","42 municípios","Soja","produtividade (kg/ha plantado)",
+                     "2025–2026",2000,1000*41500/21000,"variação anual (sem limite de bloqueio)"),eventos)
+        self.assertIn(cp.Mudanca("ALERTA","24 municípios","Soja","produtividade (kg/ha plantado)",
+                     "2025–2026",2000,2000,"variação anual (sem limite de bloqueio)"),eventos)
+        self.assertIn(cp.Mudanca("INFO","42 municípios","Soja","q","2025–2026",42000,41500,
+                     "resumo: soma dos registros; anterior: 42/42 números, 0 nulos, 0 ausentes; novo: 42/42 números, 0 nulos, 0 ausentes"),eventos)
+
+    def test_alerta_area_municipal_arroz(self):
+        self.b["linhas"]["Bagé"]["Arroz"]["ha"][1]=249
+        self.assertIn(cp.Mudanca("ALERTA","Bagé","Arroz","ha","2025–2026",500,249,
+                     "área plantada mais que dobrou ou caiu a menos da metade (ano anterior >= 500 ha)"),self.eventos())
+
+    def test_arroz_duas_omissoes_declaradas_recorte_42(self):
+        for m in ("Arroio do Padre","Morro Redondo"):
+            del self.a["linhas"][m]["Arroz"]
+            del self.b["linhas"][m]["Arroz"]
+        eventos=self.eventos()
+        self.assertIn(cp.Mudanca("INFO","42 municípios","Arroz","q","2025–2026",40000,40000,
+                     "resumo: soma dos registros; anterior: 42/42 números, 0 nulos, 0 ausentes; novo: 42/42 números, 0 nulos, 0 ausentes"),eventos)
+        for campo in ("produtividade (kg/ha plantado)","preço implícito (R$/t nominal)"):
+            self.assertIn(cp.Mudanca("ALERTA","42 municípios","Arroz",campo,"2025–2026",
+                         2000,2000,"variação anual (sem limite de bloqueio)"),eventos)
+
+    def test_dois_anos_novos_usam_ano_anterior(self):
+        self.b["linhas"]["Bagé"]["Soja"]["ha"][1]=1100
+        self.b["anos"].append("2027")
+        self.b["ipca"]=[round(v*1.04,6) for v in self.b["ipca"]]+[1]
+        for m,t in self.b["total"].items():
+            t.append(t[-1])
+            for serie in self.b["linhas"][m].values():
+                for v in serie.values():
+                    v.append(v[-1])
+        self.b["linhas"]["Bagé"]["Soja"]["ha"][2]=500
+        eventos=self.eventos()
+        for periodo,antes,depois in (("2025–2026",500,1100),("2026–2027",1100,500)):
+            self.assertIn(cp.Mudanca("ALERTA","Bagé","Soja","ha",periodo,antes,depois,
+                         "área plantada mais que dobrou ou caiu a menos da metade (ano anterior >= 500 ha)"),eventos)
+            self.assertEqual(len([m for m in eventos if m.ano==periodo and
+                                  m.motivo=="variação anual (sem limite de bloqueio)"]),12)
+        self.assertFalse(any(m.nivel=="ERRO" for m in cp.comparar(self.a,self.b)))
+
     def test_resumo_padrao_e_detalhe(self):
         with tempfile.TemporaryDirectory() as pasta:
             a=Path(pasta)/"a.json"
