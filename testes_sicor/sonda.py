@@ -1,13 +1,23 @@
-"""Consulta de leitura ao servico publico do Banco Central (Matriz de Dados do Credito Rural)."""
-import time,urllib.parse,urllib.request
+"""Descobre quais filtros e tamanhos o servico aceita."""
+import json,time,urllib.parse,urllib.request
 B="https://olinda.bcb.gov.br/olinda/servico/SICOR/versao/v2/odata/"
-def g(p,lim=1500):
-    for k in range(3):
-        try:
-            t=time.time(); r=urllib.request.urlopen(B+p,timeout=120); b=r.read(); print("==",p[:200],r.status,len(b),f"{time.time()-t:.1f}s"); print(b[:lim].decode("utf-8","replace")); return b
-        except Exception as e:
-            print("==",p[:200],repr(e)[:200],(e.read()[:300] if hasattr(e,"read") else "")); time.sleep(5)
-q=lambda **k:"&".join("$"+a+"="+urllib.parse.quote(str(v)) for a,v in k.items())
-g("?$format=json",4000)
-g("$metadata",14000)
-for r in("CusteioMunicipioProduto","InvestMunicipioProduto"): g(r+"?"+q(top=3,format="json"))
+def g(rec,cod="%20",**k):
+    q="&".join("$"+a+"="+(urllib.parse.quote(str(v)) if cod=="%20" else urllib.parse.quote_plus(str(v))) for a,v in k.items()); t=time.time()
+    try: v=json.load(urllib.request.urlopen(B+rec+"?"+q,timeout=300))["value"]; print("OK ",rec,k,len(v),f"{time.time()-t:.0f}s",str(v[:1])[:420],flush=True)
+    except Exception as e: print("ERRO",rec,k,repr(e)[:80],(e.read()[:250] if hasattr(e,"read") else ""),f"{time.time()-t:.0f}s",flush=True)
+    time.sleep(2)
+C="CusteioMunicipioProduto"; F=dict(format="json")
+g(C,filter="codIbge eq '4301602'",top=5,**F)
+g(C,filter="cdEstado eq '24'",top=5,**F)
+g(C,filter="AnoEmissao eq '2025'",top=5,**F)
+g(C,filter="cdEstado eq '24' and AnoEmissao eq '2025'",top=5,**F)
+g(C,filter="cdEstado eq '24' and AnoEmissao eq '2025' and MesEmissao eq '10'",top=5,**F)
+g(C,top=5,select="codIbge,nomeProduto,VlCusteio",**F)
+g(C,filter="codIbge eq '4301602' and AnoEmissao eq '2025'",top=10000,**F)
+g(C,filter="codIbge eq '4301602'",top=100000,**F)
+g(C,filter="cdEstado eq '24' and AnoEmissao eq '2025' and MesEmissao eq '10'",top=100000,**F)
+g(C,filter="cdEstado eq '24' and AnoEmissao eq '2025'",top=100000,**F)
+I="InvestMunicipioProduto"
+g(I,filter="Municipio eq 'BAGÉ' and cdEstado eq '24'",top=20000,**F)
+S="CusteioInvestimentoComercialIndustrialSemFiltros"
+g(S,filter="codMunicIbge eq '4301602' and AnoEmissao eq '2025'",top=20000,**F)

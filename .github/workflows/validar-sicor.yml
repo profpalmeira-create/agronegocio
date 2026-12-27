@@ -1,7 +1,7 @@
 name: Validar credito rural (Banco Central)
 # teste de leitura: nao publica o painel nem altera o ramo principal
 on:
-  push: {branches: [teste-sicor], paths: ["testes_sicor/credito.py", ".github/workflows/validar-sicor.yml"]}
+  push: {branches: [teste-sicor], paths: ["testes_sicor/sonda.py", ".github/workflows/validar-sicor.yml"]}
 permissions: {contents: write}
 jobs:
   sonda:
@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.12"}
-      - run: python testes_sicor/credito.py > testes_sicor/resultado.txt 2>&1 || true
+      - run: python testes_sicor/sonda.py > testes_sicor/resultado.txt 2>&1 || true
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
