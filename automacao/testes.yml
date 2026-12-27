@@ -1,16 +1,27 @@
-# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo.
+# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo. Antes, cumprir automacao/LIGAR.md.
 name: Conferir pedido
 on: {pull_request: {branches: [main]}}
 permissions: {contents: read}
 jobs:
-  testes:
+  integridade:                            # obrigatorio: erro aqui impede o merge, sem excecao
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with: {fetch-depth: 0}
       - uses: actions/setup-python@v7
         with: {python-version: "3.12"}
       - {name: Regras de integridade, run: python tests/test_dados.py}
-      - {name: Ensaio da automacao, if: "!cancelled()", run: python tests/test_separa.py}
-      - {name: Comparar a PAM com a versao publicada, if: "!cancelled()", run: python tests/compara_pam.py --base origin/main}
+      - {name: Ensaio da automacao, run: python tests/test_separa.py}
+      - name: Comparacao da PAM concluida
+        run: |
+          c=0; python tests/compara_pam.py --base origin/main > r.txt || c=$?; tail -2 r.txt
+          [ "$c" -le 1 ]                    # 2 ou mais e erro de estrutura; 1 e revisao do IBGE, tratada abaixo
+  revisao-do-ibge:                        # nao obrigatorio: vermelho quer dizer que o Eduardo precisa decidir
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - name: Verificar se numero ja publicado mudou
+        run: python3 tests/compara_pam.py --base origin/main

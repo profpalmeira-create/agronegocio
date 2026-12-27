@@ -1,5 +1,5 @@
-# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo.
-# Publica apenas o que ja esta na main, ou seja, o que o Eduardo aprovou.
+# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo. Antes, cumprir automacao/LIGAR.md.
+# Publica apenas o que ja esta na main, e o ambiente github-pages deve exigir a aprovacao do Eduardo antes de publicar.
 name: Publicar o painel
 on:
   push: {branches: [main], paths: ["site/**", ".github/workflows/publica.yml"]}

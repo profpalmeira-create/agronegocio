@@ -10,7 +10,7 @@ Painel de lavouras, rebanhos, cadeias produtivas e exportações em 42 municípi
 | Ministério da Agricultura: seguro rural (SISSER/PSR) | `coleta/agro_seguro.py` | mensal |
 | Secretaria da Agricultura do RS e Ibraoliva, pelo repositório `turismo-bage` | `coleta/agro_oliva.py` | sem data fixa |
 
-**Situação:** em revisão. O painel ainda não foi publicado e a coleta automática está desligada. Os arquivos `automacao/coleta.yml`, `testes.yml` e `publica.yml` passam para `.github/workflows/` depois da aprovação do autor.
+**Situação:** em revisão. O painel ainda não foi publicado e a coleta automática está desligada. Os arquivos `automacao/coleta.yml`, `testes.yml` e `publica.yml` passam para `.github/workflows/` depois da aprovação do autor. O que falta está em `automacao/LIGAR.md`.
 
 Depois de ligada, a coleta roda às terças e sextas. `tests/test_dados.py` confere os dados e impede a publicação se vierem incompletos.
 

@@ -14,7 +14,8 @@ def main():
     F=dict(
      pam=ibge(5457,"Produção Agrícola Municipal","anual"),ppm=ibge(3939,"Pesquisa da Pecuária Municipal","anual"),
      animal=ibge(74,"Produção de origem animal","anual"),silv=ibge(291,"Extração Vegetal e Silvicultura","anual"),
-     pib=ibge(5938,"PIB dos Municípios","anual","2021"),ipca=ibge(1737,"IPCA","mensal"),
+     pib=ibge(5938,"PIB dos Municípios","anual","2021"),ipca=ibge(1737,"IPCA","mensal","médias anuais até "+le("lavouras")["anos"][-1])   # o periodo usado nas correcoes, nao o ultimo mes divulgado
+     ,
      comex=dict(nome="MDIC, Comex Stat",url="https://comexstat.mdic.gov.br/pt/municipio",dado=f"{MESES[int(c['monthNumber'])-1]}/{c['year']}",atualizado=f"{d}/{m}/{a}",periodicidade="mensal"),
      psr=dict(nome="Ministério da Agricultura, SISSER/PSR",url="https://dados.agricultura.gov.br/dataset/sisser3",dado=f"apólices até {s['ultimo_ano']}, indenizações até {s['ultimo_ind']}",atualizado="/".join(reversed(s["base"].split("-"))),periodicidade="mensal; histórico anual"),
      sicor=dict(nome="Banco Central, Matriz de Dados do Crédito Rural (Sicor)",url="https://dadosabertos.bcb.gov.br/dataset/matrizdadoscreditorural",dado="contratos até "+le("credito")["ate"],atualizado="data não informada; consulta em "+le("credito")["consulta"],periodicidade="mensal"),

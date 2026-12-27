@@ -1,13 +1,10 @@
-"""Separa os dados novos em dois pedidos de aprovacao: a PAM (com a pecuaria do IBGE) e o resto.
-Roda depois dos coletores e antes de qualquer commit. Le HEAD e a pasta de trabalho; grava so em saida/.
-A PAM que chega nunca entra direto: vira um pedido proprio, com relatorio e SHA-256. O resto segue sem esperar por ela."""
+"""Separa os dados novos em dois pedidos de aprovacao: a PAM (com a pecuaria do IBGE) e o resto. Roda depois de coleta.py; grava so em saida/.
+Cada pedido e um conjunto fechado: o manifesto traz a base e o SHA-256 de cada arquivo, e o nome da branch sai dele. Mudou um byte ou a base, e outro pedido."""
 import hashlib,json,os,shutil,subprocess,sys,tempfile
-RAIZ=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D="site/data"; SAIDA=os.path.join(RAIZ,"saida")
-PAM=("lavouras.json","pecuaria.json"); FICHAS=("pam","ppm","animal","silv")   # fichas de fonte que acompanham esses dois arquivos
-def base(f):
-    r=subprocess.run(["git","show",f"HEAD:{D}/{f}"],cwd=RAIZ,capture_output=True)
-    if r.returncode: raise SystemExit(f"{f}: sem versao anterior em HEAD; revisao obrigatoria")
-    return r.stdout
+RAIZ=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+from coleta import D,FONTES,base,cam
+SAIDA=os.path.join(RAIZ,"saida"); PAM,FICHAS=FONTES["ibge"][1],FONTES["ibge"][2]
+sha=lambda b:hashlib.sha256(b).hexdigest()
 def grava(o): return json.dumps(o,ensure_ascii=False,separators=(",",":")).encode("utf-8")
 def essencia(f,b):
     """Conteudo sem as datas de consulta, que mudam todo dia e nao sao dado novo."""
@@ -19,46 +16,50 @@ def confere(arqs):
     """Roda o teste completo numa copia do projeto com este conjunto de dados."""
     with tempfile.TemporaryDirectory() as t:
         p=os.path.join(t,"p"); shutil.copytree(RAIZ,p,ignore=shutil.ignore_patterns(".git","raw","saida","__pycache__"))
-        for f,b in arqs.items(): open(os.path.join(p,D,f),"wb").write(b)
+        for f,b in arqs.items():
+            with open(os.path.join(p,D,f),"wb") as a: a.write(b)
         r=subprocess.run([sys.executable,"tests/test_dados.py"],cwd=p,capture_output=True,text=True)
-    u=[x for x in (r.stdout+r.stderr).splitlines() if x.startswith("ALERTA") or "Error" in x]
-    return r.returncode==0,u
+    return r.returncode==0,[x for x in (r.stdout+r.stderr).splitlines() if x.startswith("ALERTA") or "Error" in x]
 def compara(a,b):
     with tempfile.TemporaryDirectory() as t:
-        pa,pb=os.path.join(t,"anterior.json"),os.path.join(t,"novo.json"); open(pa,"wb").write(a); open(pb,"wb").write(b)
-        r=subprocess.run([sys.executable,os.path.join(RAIZ,"tests/compara_pam.py"),pa,pb],cwd=RAIZ,capture_output=True,text=True)
+        ps=[os.path.join(t,n) for n in("anterior.json","novo.json")]
+        for p,x in zip(ps,(a,b)):
+            with open(p,"wb") as g: g.write(x)
+        r=subprocess.run([sys.executable,os.path.join(RAIZ,"tests/compara_pam.py"),*ps],cwd=RAIZ,capture_output=True,text=True)
     return r.returncode,r.stdout+r.stderr
-def escreve(nome,arqs,texto):
-    p=os.path.join(SAIDA,nome,D); os.makedirs(p)
-    for f,b in arqs.items(): open(os.path.join(p,f),"wb").write(b)
-    open(os.path.join(SAIDA,nome+".md"),"w",encoding="utf-8").write(texto)
-def tabela(arqs): return "| Arquivo | SHA-256 |\n|---|---|\n"+"".join(f"| `{f}` | `{hashlib.sha256(b).hexdigest()}` |\n" for f,b in sorted(arqs.items()))
+def manifesto(arqs,b,sit): m=dict(base=b,situacao=sit,arquivos={f:sha(x) for f,x in sorted(arqs.items())}); return m,sha(grava(m))[:12]
+def escreve(nome,arqs,man,mid,texto,rel=None):
+    p=os.path.join(SAIDA,nome); os.makedirs(os.path.join(p,D)); os.makedirs(os.path.join(p,"registros"))
+    for f,b in arqs.items():
+        with open(os.path.join(p,D,f),"wb") as a: a.write(b)
+    with open(os.path.join(p,"registros",f"{nome}-{mid}.json"),"w",encoding="utf-8") as a: json.dump(man,a,ensure_ascii=False,indent=1)
+    if rel:
+        with open(os.path.join(p,"registros",f"{nome}-{mid}.tsv"),"w",encoding="utf-8") as a: a.write(rel)
+    tab="| Arquivo | SHA-256 |\n|---|---|\n"+"".join(f"| `{f}` | `{h}` |\n" for f,h in man["arquivos"].items())
+    fim=f"\n\n{tab}\nBase: `{man['base']}`. Manifesto: `{mid}`.\n\nA aprovação vale só para este conjunto sobre esta base. Dado novo abre outro pedido; este não é alterado.\n"
+    with open(os.path.join(SAIDA,nome+".md"),"w",encoding="utf-8") as a: a.write(texto+fim)
 def main():
-    shutil.rmtree(SAIDA,ignore_errors=True); os.makedirs(SAIDA)
-    fs=sorted(f for f in os.listdir(os.path.join(RAIZ,D)) if f.endswith(".json"))
-    novo={f:open(os.path.join(RAIZ,D,f),"rb").read() for f in fs}; velho={f:base(f) for f in fs}
-    pam=any(json.loads(novo[f])!=json.loads(velho[f]) for f in PAM); fn,fv=json.loads(novo["fontes.json"]),json.loads(velho["fontes.json"])
-    rot=dict(novo)
-    if pam:
+    for n in("pam","rotina"): shutil.rmtree(os.path.join(SAIDA,n),ignore_errors=True)
+    os.makedirs(SAIDA,exist_ok=True); hb=subprocess.run(["git","rev-parse","HEAD"],cwd=RAIZ,capture_output=True,text=True,check=True).stdout.strip()
+    fs=sorted({"fontes.json",*(f for x in FONTES.values() for f in x[1])}); velho={f:base(f) for f in fs}; novo={}
+    for f in fs:
+        with open(cam(f),"rb") as a: novo[f]=a.read()
+    fn,fv=json.loads(novo["fontes.json"]),json.loads(velho["fontes.json"]); pam=any(json.loads(novo[f])!=json.loads(velho[f]) for f in PAM); rot=dict(novo)
+    if pam:                                                                  # a rotina segue sem nada da PAM, nem dado nem ficha
         rot.update({f:velho[f] for f in PAM}); o=json.loads(novo["fontes.json"]); o["fontes"].update({k:fv["fontes"][k] for k in FICHAS}); rot["fontes.json"]=grava(o)
-    muda={f:b for f,b in rot.items() if essencia(f,b)!=essencia(f,velho[f])}
-    out=dict(rotina="false",pam="false",pam_id="",pam_situacao=""); falhou=False
+    muda={f:b for f,b in rot.items() if essencia(f,b)!=essencia(f,velho[f])}; out=dict(base=hb,rotina="",pam="",pam_dados="",pam_situacao=""); falhou=False
     if muda:
         ok,u=confere({**velho,**muda})
-        if ok:
-            escreve("rotina",muda,"Dados novos das fontes que não são a PAM. Teste completo: **passa**.\n\n"+tabela(muda)+"\nAprovar este pedido publica estes dados no painel.\n"); out["rotina"]="true"
+        if ok: man,mid=manifesto(muda,hb,"ok"); escreve("rotina",muda,man,mid,"Dados novos das fontes que não são a PAM. Teste completo: **passa**."); out["rotina"]=mid
         else: falhou=True; print("ROTINA REPROVADA:",*u[-3:],sep="\n")
     if pam:
         o=json.loads(velho["fontes.json"]); o["fontes"].update({k:fn["fontes"][k] for k in FICHAS}); cand={f:novo[f] for f in PAM}; cand["fontes.json"]=grava(o)
-        ok,u=confere({**velho,**cand}); cod,rel=compara(velho["lavouras.json"],novo["lavouras.json"]); h=hashlib.sha256(novo["lavouras.json"]+novo["pecuaria.json"]).hexdigest()
-        sit="erro" if not ok or cod==2 else "revisao" if cod==1 else "ano-novo-ou-alerta"
-        frase={"erro":"**Não aprovar.** O conjunto não passa nas regras de integridade.","revisao":"**Exige decisão.** O IBGE mudou número já publicado, ou entrou ou saiu uma série com histórico. Isso não prova erro na fonte.","ano-novo-ou-alerta":"Nenhum número já publicado de arroz, soja, azeitona ou total mudou. Conferir os alertas antes de aprovar."}[sit]
-        lin=[x for x in rel.splitlines() if x.startswith(("ERRO","ALERTA"))]; res=[x for x in rel.splitlines() if x.startswith("PAM:")]
-        t=[frase,"","Resumo: "+(res[0] if res else "comparação não concluída"),"","Teste completo: "+("passa" if ok else "**não passa**"),"",*("- "+x for x in u[:20]),"",tabela(cand),"Identificação do conjunto: `"+h+"`","","Primeiras linhas do relatório (o completo está em `registros/`):","","```",*(x[:220] for x in lin[:60]),"```","","A aprovação vale só para este conjunto. Se os arquivos mudarem, é preciso aprovar de novo."]
-        escreve("pam",cand,"\n".join(t)+"\n"); r=os.path.join(SAIDA,"pam","registros"); os.makedirs(r); open(os.path.join(r,f"pam-{h[:12]}.tsv"),"w",encoding="utf-8").write(rel)
-        out.update(pam="true",pam_id=h[:12],pam_situacao=sit)
+        ok,u=confere({**velho,**cand}); cod,rel=compara(velho["lavouras.json"],novo["lavouras.json"]); sit="erro" if not ok or cod not in(0,1) else "revisao" if cod==1 else "sem-revisao"
+        frase={"erro":"**Não aprovar.** O conjunto não passa nas regras de integridade.","revisao":"**Exige decisão.** O IBGE mudou número já publicado, ou entrou ou saiu uma série com histórico. Isso não prova erro na fonte.","sem-revisao":"Nenhum número já publicado de arroz, soja, azeitona ou total mudou. Conferir os alertas antes de aprovar."}[sit]
+        lin=[x[:220] for x in rel.splitlines() if x.startswith(("ERRO","ALERTA"))][:60]; res=[x for x in rel.splitlines() if x.startswith("PAM:")]; man,mid=manifesto(cand,hb,sit)
+        t=[frase,"","Resumo: "+(res[0] if res else "comparação não concluída"),"","Teste completo: "+("passa" if ok else "**não passa**"),"",*("- "+x for x in u[:20]),"","Primeiras linhas do relatório (o completo está em `registros/`):","","```",*lin,"```"]
+        escreve("pam",cand,man,mid,"\n".join(t),rel); out.update(pam=mid,pam_dados=sha(novo["lavouras.json"]+novo["pecuaria.json"])[:12],pam_situacao=sit)
     print(out)
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"],"a") as g: g.writelines(f"{k}={v}\n" for k,v in out.items())
+    with open(os.path.join(SAIDA,"pedidos.json"),"w") as a: json.dump(out,a)
     return 1 if falhou else 0
 if __name__=="__main__": sys.exit(main())
