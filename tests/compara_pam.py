@@ -1,11 +1,13 @@
 """Compara a PAM candidata com a versão publicada anterior, sem gravar dados.
 
-Uso: python tests/compara_pam.py [ANTERIOR.json NOVO.json]
+Uso: python tests/compara_pam.py [--base REF | ANTERIOR.json NOVO.json]
 Sem argumentos, lê o JSON de HEAD e o JSON da pasta de trabalho.
+Após commit de dados, use --base origin/main ou o commit anterior.
 Uma divergência bloqueante exige decisão do titular, não prova erro do IBGE.
 """
 import argparse
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -142,39 +144,60 @@ def comparar(anterior,novo):
     return mudancas
 
 
-def carregar(caminho):
-    with open(caminho,encoding="utf-8") as f:
-        return json.load(f)
-
-
-def carregar_head():
-    r=subprocess.run(["git","show",f"HEAD:{ARQUIVO}"],cwd=RAIZ,
-                     capture_output=True,text=True,encoding="utf-8")
+def carregar_base(ref):
+    # Bytes originais, sem normalizar finais de linha antes do SHA-256.
+    # --end-of-options impede que a referência seja interpretada como opção.
+    r=subprocess.run(["git","show","--no-textconv","--end-of-options",f"{ref}:{ARQUIVO}"],
+                     cwd=RAIZ,capture_output=True)
     if r.returncode:
-        raise ValueError("PAM: versão anterior indisponível em HEAD; revisão obrigatória")
-    return json.loads(r.stdout)
+        raise ValueError(f"PAM: versão anterior indisponível em {ref}; revisão obrigatória")
+    return r.stdout
+
+
+def sha256(conteudo):
+    return hashlib.sha256(conteudo).hexdigest() if conteudo is not None else "indisponível"
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base",metavar="REF",help="referência Git anterior (padrão HEAD)")
     parser.add_argument("arquivos",nargs="*",metavar="JSON")
     args=parser.parse_args(argv)
     if len(args.arquivos) not in (0,2):
         parser.error("informe os dois arquivos ou nenhum")
+    if args.arquivos and args.base is not None:
+        parser.error("--base não pode ser combinado com dois arquivos")
+    ref=args.base if args.base is not None else "HEAD"
+    print("Referência anterior: "+(args.arquivos[0] if args.arquivos else ref))
+    print("Arquivo novo: "+(args.arquivos[1] if args.arquivos else ARQUIVO))
+    anterior_bytes=novo_bytes=None
     try:
         if args.arquivos:
             try:
-                anterior=carregar(args.arquivos[0])
+                anterior_bytes=Path(args.arquivos[0]).read_bytes()
             except FileNotFoundError as e:
+                try:
+                    novo_bytes=Path(args.arquivos[1]).read_bytes()
+                except OSError:
+                    pass
                 raise ValueError("PAM: versão anterior indisponível; revisão obrigatória") from e
-            novo=carregar(args.arquivos[1])
+            novo_bytes=Path(args.arquivos[1]).read_bytes()
         else:
-            anterior=carregar_head()
-            novo=carregar(RAIZ/ARQUIVO)
-        mudancas=comparar(anterior,novo)
+            novo_bytes=(RAIZ/ARQUIVO).read_bytes()
+            anterior_bytes=carregar_base(ref)
+    except (OSError,ValueError) as e:
+        print(f"ERRO: {e}",file=sys.stderr)
+        return 2
+    finally:
+        print("SHA-256 anterior: "+sha256(anterior_bytes))
+        print("SHA-256 novo: "+sha256(novo_bytes))
+    try:
+        mudancas=comparar(json.loads(anterior_bytes),json.loads(novo_bytes))
     except (OSError,ValueError,KeyError,TypeError) as e:
         print(f"ERRO: {e}",file=sys.stderr)
         return 2
+    if anterior_bytes==novo_bytes:
+        print("arquivos idênticos: nenhuma revisão a avaliar")
     print("Nível\tMunicípio\tCultura\tCampo\tAno\tAntigo\tNovo\tVariação\tMotivo")
     for m in mudancas:
         print(m.linha())
