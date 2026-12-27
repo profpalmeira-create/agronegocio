@@ -1,7 +1,12 @@
 """Barra a publicacao se os dados vierem incompletos ou fora de escala."""
-import json,os
+import json,os,sys
+from integridade_pam import testar_validacao, validar_pam
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "coleta"))
+from regiao import PAMPA, TODOS
 D=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),"site","data"); le=lambda n:json.load(open(os.path.join(D,n+".json"),encoding="utf-8"))
 l,p,e=le("lavouras"),le("pecuaria"),le("economia"); n=len(l["anos"]); M=[m for m in l["linhas"] if m!="RS"]
+testar_validacao()
+validar_pam(l, TODOS, PAMPA)
 assert len(M)==42 and l["anos"]==p["anos"] and len(l["ipca"])==n and l["ipca"][-1]==1
 for m in [*M,"RS"]:
     assert all(len(s)==n for c in l["linhas"][m].values() for s in c.values()),m
