@@ -90,3 +90,14 @@
   4. Resumo padrão mais curto, com arroz, soja, azeitona e total; demais culturas em `--detalhe`.
   5. Avaliar alteração do coletor para gravar azeitona mesmo sem valor, distinguindo cultura nova de revisão; depende de PR próprio e aprovação.
 - Os intervalos e frequências mencionados no parecer não são limites oficiais do IBGE. O teste histórico do Claude usa a série atual truncada, não versões contemporâneas da divulgação. Extração independente, conta separada dos agentes, proteção da main e ligação com automação continuam pendentes.
+
+## Proteção do seguro rural e retirada da rotina antiga (28/12/2026)
+
+- Revisor: Claude, em leitura única com os critérios da skill de auditoria de segurança da Cloudflare; sem segundo revisor. Decisão: Eduardo pediu a correção em 28/12/2026.
+- Achado: `site/data/seguro.json` trazia 66 células anuais por recorte e cultura com menos de cinco apólices, 30 delas com uma só (há repetição entre recortes). O mínimo só valia para os municípios.
+- Correção em `coleta/protege.py`, aplicada aos dados já coletados, sem nova coleta: célula com menos de cinco apólices fica em branco; saem os campos e as séries que o painel não mostra; causa de perda sai em %, e só com cinco ou mais apólices indenizadas; ficam em branco também as células que, por subtração entre recortes, revelariam grupo menor que cinco (COREDEs Campanha e Sul: todas as culturas em 2006 e arroz em 2023).
+- Efeito nas contas: a razão entre indenização e prêmio do arroz nesses dois COREDEs deixa de contar 2023.
+- `tests/test_protege.py` tem casos que precisam ser recusados; roda dentro de `tests/test_dados.py`.
+- `site/` da main volta a ser igual ao que está publicado. `coleta/agro_fontes.py` vem do pedido nº 4, para a ficha do IPCA sair como na página.
+- `automacao/atualiza.yml` retirado: publicava sem a aprovação do titular.
+- Limite: a versão anterior do arquivo continua no histórico do Git.
