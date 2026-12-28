@@ -1,0 +1,43 @@
+# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo. Antes, cumprir automacao/LIGAR.md.
+name: Coletar dados e pedir aprovacao
+on:
+  schedule: [{cron: "17 10 * * 2,5"}]   # tercas e sextas, 7h17 em Brasilia, depois do painel de desenvolvimento
+  workflow_dispatch:
+permissions: {}
+concurrency: {group: coleta, cancel-in-progress: false}
+jobs:
+  coleta:                                 # fala com as fontes e so le o repositorio
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - {name: Coletar com volta atras, run: python automacao/coleta.py}
+      - {name: Separar a PAM do resto e conferir, id: s, run: python automacao/separa.py}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: {name: saida, path: saida, retention-days: 90}
+  propoe:                                 # escreve branches dados/ e pedidos, sem falar com as fontes
+    needs: coleta
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: write, pull-requests: write}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/download-artifact@v7
+        with: {name: saida, path: saida}
+      - name: Abrir os pedidos
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 automacao/abre_pedido.py
+      - name: Avisar se alguma fonte falhou
+        if: ${{ !cancelled() }}
+        run: python3 -c "import json,sys;f={k:v for k,v in json.load(open('saida/estado.json')).items() if v!='ok'};print('falharam:',f);sys.exit(bool(f))"

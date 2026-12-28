@@ -91,6 +91,26 @@
   5. Avaliar alteração do coletor para gravar azeitona mesmo sem valor, distinguindo cultura nova de revisão; depende de PR próprio e aprovação.
 - Os intervalos e frequências mencionados no parecer não são limites oficiais do IBGE. O teste histórico do Claude usa a série atual truncada, não versões contemporâneas da divulgação. Extração independente, conta separada dos agentes, proteção da main e ligação com automação continuam pendentes.
 
+
+## Etapa 4: nota sobre produtos novos e automação com aprovação (proposta)
+
+- Painel: nota e parágrafo no método sobre a mudança na lista de produtos do IBGE em 2025. Nos 24 municípios, a parte de arroz e soja é 89,9%, e seria 90,5% sem canola, morango e pimentão; no RS, 59,3% e 60,2%. O ChatGPT refez a conta direto na API do Sidra: 150 células de 2025, todas iguais ao JSON.
+- Auditoria do ChatGPT no commit 8dd2045, cinco impeditivos (I1 a I5). Resposta do Claude:
+  1. **I1, aprovação sem garantia técnica:** procede. No código, `automacao/confere_aprovacao.py` só deixa publicar commit aprovado pelo Eduardo naquele SHA, com a verificação `integridade` verde e SHA-256 iguais aos do manifesto. A garantia completa depende de configuração do GitHub, em `automacao/LIGAR.md`. A automação não deve ser ligada antes.
+  2. **I2, pedido que muda depois de revisado:** corrigido. Cada pedido é um conjunto fechado, com manifesto (base e SHA-256) no nome da branch. Não há envio forçado; dado novo abre outro pedido e fecha o anterior.
+  3. **I3, falha de fonte mal isolada:** corrigido. `automacao/coleta.py` volta dados e fichas ao que está aprovado quando a fonte falha, demora ou grava JSON inválido.
+  4. **I4, nota deduzida da falta de dado:** corrigido. A mudança passa a ser registrada à mão, por ano, em `site/agro.js`.
+  5. **I5, verificação e revisão histórica:** corrigido no desenho. Erro de integridade é verificação obrigatória; revisão do IBGE é sinal separado, que o Eduardo decide. O token de escrita ficou fora da coleta.
+- Ficha do IPCA: passa a informar o período usado nas correções (médias anuais até 2025), e não o último mês divulgado. É a única mudança em `site/data`.
+- Segunda auditoria do ChatGPT, no commit 5b30270: I4 resolvido; ajustes A1 a A3 no código e B1 a B3 nas configurações. Resposta do Claude:
+  1. **A1, verificação homônima e decisão:** `confere_aprovacao.py` exige a execução mais recente do fluxo `testes.yml`, no evento de pedido, no commit aprovado, verde antes do merge e com os passos obrigatórios executados. O Eduardo é reconhecido por nome e número. Revisão do IBGE exige reconhecimento do manifesto e motivo no texto da aprovação.
+  2. **A2, manifesto:** `automacao/manifesto.py` é a regra única. Vale para qualquer pedido que mexa em dados, pelo diff e não pelo nome da branch. Situação e relatório são recalculados antes de abrir o pedido e na verificação obrigatória. Saída 1 do comparador só conta como revisão se ele terminou e contou divergências.
+  3. **A3, isolamento e recuperação:** cada fonte é testada sozinha, com suas fichas; ficha que falta segura só a sua fonte. Branch enviada sem pedido é retomada se o conteúdo for idêntico. O robô só toca em pedido dele, e o anterior só fecha depois que o novo existe.
+  4. **B1 a B3:** em `automacao/LIGAR.md`, com a ordem para ligar.
+- Ensaios: `python tests/test_separa.py`, 27 testes, e `python tests/test_aprovacao.py`, 27 testes, com coletores e GitHub simulados. Não houve execução no GitHub.
+- A mudança em `fontes.json` entrou na main em 28/12/2026, com a proteção do seguro rural; o manifesto manual deste pedido deixou de ser necessário e foi retirado.
+- Pendentes: `automacao/LIGAR.md` inteiro e a extração independente das demais células do IBGE.
+
 ## Proteção do seguro rural e retirada da rotina antiga (28/12/2026)
 
 - Revisor: Claude, em leitura única com os critérios da skill de auditoria de segurança da Cloudflare; sem segundo revisor. Decisão: Eduardo pediu a correção em 28/12/2026.

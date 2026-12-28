@@ -1,0 +1,35 @@
+# INATIVO. So funciona depois de copiado para .github/workflows/, com aprovacao do Eduardo. Antes, cumprir automacao/LIGAR.md.
+# Tres barreiras: aprovacao do titular ligada ao SHA, regras de integridade e a liberacao dele no ambiente github-pages.
+name: Publicar o painel
+on:
+  push: {branches: [main], paths: ["site/**", ".github/workflows/publica.yml"]}
+  workflow_dispatch:
+permissions: {}
+concurrency: {group: site, cancel-in-progress: false}
+jobs:
+  confere:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {contents: read, pull-requests: read, actions: read}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - name: Trazer os commits aprovados
+        run: git fetch -q origin '+refs/pull/*/head:refs/pedidos/*'
+      - name: Aprovacao do titular em cada commit
+        env: {GH_TOKEN: "${{ github.token }}", MARCO: "${{ vars.MARCO }}"}
+        run: python automacao/confere_aprovacao.py main
+      - {name: Regras de integridade, run: python tests/test_dados.py}
+      - uses: actions/upload-pages-artifact@v5
+        with: {path: site}
+  publica:
+    needs: confere
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {pages: write, id-token: write}
+    environment: {name: github-pages, url: "${{ steps.p.outputs.page_url }}"}
+    steps:
+      - {id: p, uses: actions/deploy-pages@v5}
