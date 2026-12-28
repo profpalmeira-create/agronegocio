@@ -1,10 +1,11 @@
 """Seguro rural com subvencao federal (PSR/SISSER, Ministerio da Agricultura): apolices, area segurada, premio, indenizacao e causa.
 Os arquivos trazem nome e documento do segurado. A leitura e em fluxo: nada disso e gravado, impresso nem publicado.
-Totais municipais com menos de MIN apolices sao omitidos."""
+Antes de gravar, protege.py deixa em branco todo total com menos de cinco apolices e retira o que o painel nao mostra."""
 import collections,csv,io,time,urllib.request
 from comum import grava,le,sem
+from protege import confere,protege
 from regiao import COD,COREDE,PAMPA,TODOS,js
-API="https://dados.agricultura.gov.br/api/3/action/package_show?id=sisser3"; MIN=5
+API="https://dados.agricultura.gov.br/api/3/action/package_show?id=sisser3"
 NOME={sem(n).replace("'","").replace("-"," "):n for n in TODOS}; NOME["SANTANA DO LIVRAMENTO"]="Sant'Ana do Livramento"
 REC={"Pampa e Fronteira":set(PAMPA),"COREDE Campanha":set(COREDE["Campanha"]),"COREDE Fronteira Oeste":set(COREDE["Fronteira Oeste"]),"COREDE Sul":set(COREDE["Sul"]),"Os três COREDEs":set(TODOS)}
 def num(v):
@@ -67,9 +68,7 @@ def main():
         M[m]={}
         for c in("Todas","Soja"):
             s,_=soma(lambda b:b[0]==m and (c=="Todas" or b[2]==c) and de<=b[1]<=uind); t=[sum(x) for x in zip(*s)]
-            M[m][c]=t if t[0]>=MIN else None
-    grava("seguro",dict(anos=anos,ultimo_ind=uind,de=de,minimo=MIN,recortes=R,municipios=M,campos=["apolices","ha","garantia","premio","subvencao","indenizacao","indenizadas"],base=base,base_ind=IN["last_modified"][:10]))
-    print(anos[0],anos[-1],"ind ate",uind,"RS",len(B),"indenizadas",len(I),"omitidos",[m for m in TODOS if not M[m]["Todas"]]); r=R["Pampa e Fronteira"]
-    for a,x in zip(anos,r["Soja"]["serie"]): print(a,x)
-    for c in("Todas","Soja","Arroz"): print(c,r[c]["causas"])
+            M[m][c]=t
+    s=protege(dict(anos=anos,ultimo_ind=uind,de=de,recortes=R,municipios=M,base=base,base_ind=IN["last_modified"][:10])); confere(s); grava("seguro",s)
+    print(anos[0],anos[-1],"ind ate",uind,"RS",len(B),"indenizadas",len(I),"municipios em branco",[m for m in TODOS if not s["municipios"][m]])      # o registro da rotina e publico: so numeros ja protegidos
 if __name__=="__main__": main()
