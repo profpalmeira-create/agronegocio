@@ -108,7 +108,7 @@
   3. **A3, isolamento e recuperação:** cada fonte é testada sozinha, com suas fichas; ficha que falta segura só a sua fonte. Branch enviada sem pedido é retomada se o conteúdo for idêntico. O robô só toca em pedido dele, e o anterior só fecha depois que o novo existe.
   4. **B1 a B3:** em `automacao/LIGAR.md`, com a ordem para ligar.
 - Ensaios: `python tests/test_separa.py`, 27 testes, e `python tests/test_aprovacao.py`, 27 testes, com coletores e GitHub simulados. Não houve execução no GitHub.
-- A mudança em `fontes.json` tem manifesto manual em `registros/`.
+- A mudança em `fontes.json` entrou na main em 28/12/2026, com a proteção do seguro rural; o manifesto manual deste pedido deixou de ser necessário e foi retirado.
 - Pendentes: `automacao/LIGAR.md` inteiro e a extração independente das demais células do IBGE.
 
 ## Proteção do seguro rural e retirada da rotina antiga (28/12/2026)
